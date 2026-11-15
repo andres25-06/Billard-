@@ -3,16 +3,17 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
-from app.api.mesas import router as mesas_router
-from app.api.pedidos import router as pedidos_router
-from app.api.productos import router as productos_router
-from app.api.caja import router as caja_router
-from app.api.alertas import router as alertas_router
-from app.api.clientes import router as clientes_router
-from app.api.metodos_pago import router as metodos_pago_router
-from app.api.reportes import router as reportes_router
-from app.api.configuracion import router as configuracion_router
-from app.api.backups import router as backups_router, verificar_y_ejecutar_backup_automatico
+from app.api.dueno.mesas import router as mesas_router
+from app.api.dueno.pedidos import router as pedidos_router
+from app.api.dueno.productos import router as productos_router
+from app.api.dueno.caja import router as caja_router
+from app.api.dueno.alertas import router as alertas_router
+from app.api.dueno.clientes import router as clientes_router
+from app.api.dueno.metodos_pago import router as metodos_pago_router
+from app.api.dueno.reportes import router as reportes_router
+from app.api.dueno.configuracion import router as configuracion_router
+from app.api.dueno.backups import router as backups_router, verificar_y_ejecutar_backup_automatico
+from app.api.jugadores.kiosco import router as kiosco_router
 from app.core.database import get_db
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -42,6 +43,7 @@ app.include_router(metodos_pago_router)
 app.include_router(reportes_router)
 app.include_router(configuracion_router)
 app.include_router(backups_router)
+app.include_router(kiosco_router)
 
 
 async def _loop_backups_automaticos():

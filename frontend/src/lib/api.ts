@@ -749,3 +749,28 @@ export function getDescargarBackupUrl(backupId: string): string {
 }
 
 
+
+// ===================== Entorno 2 · Tablet de Mesa (Kiosco) =====================
+async function kioscoReq(path: string, body?: unknown) {
+  const res = await fetch(`${API_BASE}/kiosco${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || 'Error de comunicación con la caja');
+  return data;
+}
+
+export const fetchKioscoMesa = (numero: number) => kioscoReq(`/mesa/${numero}`);
+export const kioscoNuevaPartida = (numero: number, jugadores: string[], meta_carambolas: number | null) =>
+  kioscoReq(`/mesa/${numero}/partida`, { jugadores, meta_carambolas });
+export const kioscoTacada = (partidaId: string, jugador_id: string, puntos: number) =>
+  kioscoReq(`/partida/${partidaId}/tacada`, { jugador_id, puntos });
+export const kioscoAjustar = (partidaId: string, jugador_id: string, delta: number) =>
+  kioscoReq(`/partida/${partidaId}/ajustar`, { jugador_id, delta });
+export const kioscoCambiarTurno = (partidaId: string, posicion: number) =>
+  kioscoReq(`/partida/${partidaId}/turno/${posicion}`, {});
+export const kioscoSolicitud = (numero: number, tipo: string, detalle?: string) =>
+  kioscoReq(`/mesa/${numero}/solicitud`, { tipo, detalle });

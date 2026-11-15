@@ -238,7 +238,7 @@ def abrir_mesa(mesa_id: str, req: AbrirMesaRequest):
                 """, (sesion_id, idx, nombre))
                 # Si no es la cuenta genérica 'Mesa', guardar/actualizar en directorio de clientes
                 if nombre.lower() != "mesa" and not nombre.lower().startswith("cuenta "):
-                    from app.api.clientes import registrar_visita_cliente
+                    from app.api.dueno.clientes import registrar_visita_cliente
                     registrar_visita_cliente(cur, nombre)
 
             # Si alguno de los jugadores de esta mesa ya tenía un pedido 'pendiente' en barra, vincularlo a esta mesa y sesión
@@ -298,7 +298,7 @@ def agregar_cuenta_sesion(mesa_id: str, req: AgregarCuentaMesaRequest):
             nuevo = cur.fetchone()
 
             if nombre_limpio.lower() != "mesa" and not nombre_limpio.lower().startswith("cuenta "):
-                from app.api.clientes import registrar_visita_cliente
+                from app.api.dueno.clientes import registrar_visita_cliente
                 registrar_visita_cliente(cur, nombre_limpio)
 
             return {"jugador": nuevo}
@@ -381,7 +381,7 @@ def cerrar_mesa(mesa_id: str, req: CerrarMesaRequest):
             mesa_numero = mesa_row["numero"] if mesa_row else 1
 
             # Registrar o actualizar el pedido de la sesión como pagado en la tabla pedidos
-            from app.api.pedidos import _asegurar_esquema_pedidos, obtener_o_crear_producto_tiempo, formatear_duracion
+            from app.api.dueno.pedidos import _asegurar_esquema_pedidos, obtener_o_crear_producto_tiempo, formatear_duracion
             _asegurar_esquema_pedidos(cur)
             prod_tiempo_id = obtener_o_crear_producto_tiempo(cur)
             metodo_label = "Efectivo" if (req.metodo_pago or "").lower() == "efectivo" else "Transferencia"
