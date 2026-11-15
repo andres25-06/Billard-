@@ -99,7 +99,7 @@ def listar_mesas():
                 cur.execute("""
                     SELECT 
                         s.id as sesion_id, s.modalidad_tiempo, s.minutos_prepago, 
-                        s.hora_inicio, s.tarifa_hora_aplicada, s.estado as sesion_estado,
+                        s.hora_inicio, s.actualizado_el, s.tarifa_hora_aplicada, s.estado as sesion_estado,
                         COALESCE(s.descuento, 0) as descuento
                     FROM sesiones_mesa s
                     WHERE s.mesa_id = %s AND s.estado IN ('activa', 'pausada')
@@ -108,10 +108,15 @@ def listar_mesas():
                 sesion = cur.fetchone()
 
                 if sesion:
-                    # Calcular minutos transcurridos
+                    # Calcular minutos transcurridos (congelados si la sesión está pausada)
                     inicio = sesion["hora_inicio"]
-                    ahora = datetime.now(timezone.utc)
-                    minutos = max(0, int((ahora - inicio).total_seconds() / 60))
+                    referencia = (
+                        sesion["actualizado_el"]
+                        if sesion["sesion_estado"] == "pausada" and sesion.get("actualizado_el")
+                        else datetime.now(timezone.utc)
+                    )
+                    segundos_transcurridos = max(0, int((referencia - inicio).total_seconds()))
+                    minutos = segundos_transcurridos // 60
                     
                     # Calcular costo por tiempo
                     tarifa_hora = float(sesion["tarifa_hora_aplicada"])
@@ -188,13 +193,54 @@ def listar_mesas():
                     for j in jugadores:
                         j["consumo_bar"] = round(consumo_por_id.get(str(j["id"]), 0.0), 2)
 
+                    marcador_jugadores = []
+                    marcador_set = None
+                    cur.execute("SELECT to_regclass('public.partidas_mesa') AS t")
+                    if cur.fetchone()["t"]:
+                        cur.execute("""
+                            SELECT id, numero_set, turno_posicion, estado
+                            FROM partidas_mesa
+                            WHERE sesion_id = %s
+                            ORDER BY numero_set DESC
+                            LIMIT 1
+                        """, (sesion["sesion_id"],))
+                        ultima_partida = cur.fetchone()
+                        if ultima_partida:
+                            marcador_set = {
+                                "numero_set": ultima_partida["numero_set"],
+                                "estado": ultima_partida["estado"],
+                                "turno_posicion": ultima_partida["turno_posicion"],
+                            }
+                            cur.execute("""
+                                SELECT id, posicion, nombre, puntos
+                                FROM jugadores_partida
+                                WHERE partida_id = %s
+                                ORDER BY posicion
+                            """, (ultima_partida["id"],))
+                            marcador_jugadores = [
+                                {
+                                    "id": str(jp["id"]),
+                                    "posicion": jp["posicion"],
+                                    "nombre": jp["nombre"],
+                                    "puntos_carambolas": jp["puntos"],
+                                    "es_turno": (
+                                        ultima_partida["estado"] == "en_juego"
+                                        and jp["posicion"] == ultima_partida["turno_posicion"]
+                                    ),
+                                }
+                                for jp in cur.fetchall()
+                            ]
+
                     mesa["sesion"] = {
                         **sesion,
                         "minutos_transcurridos": minutos,
+                        "segundos_transcurridos": segundos_transcurridos,
                         "costo_tiempo": costo_tiempo,
                         "total_pedidos": total_pedidos,
                         "total_acumulado": costo_tiempo + total_pedidos,
-                        "jugadores": jugadores
+                        "jugadores": jugadores,
+                        "marcador_jugadores": marcador_jugadores,
+                        "marcador_set": marcador_set,
                     }
                 else:
                     mesa["sesion"] = None
@@ -332,7 +378,7 @@ def cerrar_mesa(mesa_id: str, req: CerrarMesaRequest):
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT s.id, s.hora_inicio, s.tarifa_hora_aplicada
+                SELECT s.id, s.hora_inicio, s.actualizado_el, s.estado, s.tarifa_hora_aplicada
                 FROM sesiones_mesa s
                 WHERE s.mesa_id = %s AND s.estado IN ('activa', 'pausada')
                 ORDER BY s.hora_inicio DESC LIMIT 1
@@ -343,8 +389,12 @@ def cerrar_mesa(mesa_id: str, req: CerrarMesaRequest):
 
             sesion_id = sesion["id"]
             hora_inicio = sesion["hora_inicio"]
-            ahora = datetime.now(timezone.utc)
-            minutos = max(1, int((ahora - hora_inicio).total_seconds() / 60))
+            referencia = (
+                sesion["actualizado_el"]
+                if sesion["estado"] == "pausada" and sesion.get("actualizado_el")
+                else datetime.now(timezone.utc)
+            )
+            minutos = max(1, int((referencia - hora_inicio).total_seconds() / 60))
             costo_tiempo = round((minutos / 60.0) * float(sesion["tarifa_hora_aplicada"]), 2)
 
             cur.execute("""
@@ -434,7 +484,7 @@ def cerrar_mesa(mesa_id: str, req: CerrarMesaRequest):
             else:
                 cur.execute("SELECT COUNT(*) + 1 as seq FROM pedidos")
                 seq = cur.fetchone()["seq"]
-                codigo_pedido = f"MESA-{mesa_numero:02d}-{int(ahora.timestamp()) % 10000:04d}"
+                codigo_pedido = f"MESA-{mesa_numero:02d}-{int(datetime.now(timezone.utc).timestamp()) % 10000:04d}"
                 cur.execute("""
                     INSERT INTO pedidos (codigo_pedido, sesion_id, mesa_id, origen, estado, total_pedido, nota, deportista, metodo_pago)
                     VALUES (%s, %s, %s, 'caja', 'pagado', 0.0, %s, %s, %s)
@@ -459,6 +509,11 @@ def cerrar_mesa(mesa_id: str, req: CerrarMesaRequest):
             """, (metodo_label, pedido_principal_id, pedido_principal_id))
 
             # Registrar movimiento en caja si hay un turno abierto
+            cur.execute("""
+                UPDATE alertas_mesa
+                SET atendida = true, atendida_el = CURRENT_TIMESTAMP
+                WHERE mesa_id = %s AND atendida = false
+            """, (mesa_id,))
             cur.execute("SELECT id FROM turnos_caja WHERE estado = 'abierto' ORDER BY fecha_apertura DESC LIMIT 1")
             turno = cur.fetchone()
             if turno:
@@ -508,3 +563,32 @@ def toggle_luz(mesa_id: str):
             if not row:
                 raise HTTPException(status_code=404, detail="Mesa no encontrada")
             return {"mesa_id": mesa_id, "luz_encendida": row["luz_encendida"]}
+
+
+@router.post("/{mesa_id}/reanudar")
+def reanudar_mesa(mesa_id: str):
+    with get_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE sesiones_mesa
+                SET hora_inicio = hora_inicio + (CURRENT_TIMESTAMP - COALESCE(actualizado_el, CURRENT_TIMESTAMP)),
+                    estado = 'activa',
+                    actualizado_el = CURRENT_TIMESTAMP
+                WHERE mesa_id = %s AND estado = 'pausada'
+                RETURNING id
+            """, (mesa_id,))
+            cur.execute("""
+                UPDATE mesas
+                SET estado = 'en_juego', actualizado_el = CURRENT_TIMESTAMP
+                WHERE id = %s AND estado = 'pausa'
+                RETURNING id, estado
+            """, (mesa_id,))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="La mesa no está en pausa")
+            cur.execute("""
+                UPDATE alertas_mesa
+                SET atendida = true, atendida_el = CURRENT_TIMESTAMP
+                WHERE mesa_id = %s AND tipo = 'solicitud_cuenta' AND atendida = false
+            """, (mesa_id,))
+            return {"ok": True, "mesa_id": mesa_id, "estado": row["estado"]}

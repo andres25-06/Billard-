@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Sidebar, { ModuloId, SidebarStats } from '@/components/dueno/layout/Sidebar';
 import Topbar from '@/components/dueno/layout/Topbar';
 import ModalPIN, { TicketCierreResumen } from '@/components/dueno/modals/ModalPIN';
@@ -32,6 +32,7 @@ import {
   fetchConfiguracion,
   UsuarioPersonal,
 } from '@/lib/api';
+import { desbloquearAudioTimbre, tocarTimbreAlerta } from '@/lib/timbre';
 
 export interface ItemPedidoCanasta {
   productoId: string;
@@ -212,8 +213,42 @@ export default function PCControlPage() {
     }
   };
 
+  const alertasVistasRef = useRef<Set<string>>(new Set());
+  const alertasInicializadasRef = useRef(false);
+
+  // Desbloquear Web Audio API tras la primera interacción del usuario en la terminal
+  useEffect(() => {
+    window.addEventListener('pointerdown', desbloquearAudioTimbre, { passive: true });
+    window.addEventListener('keydown', desbloquearAudioTimbre, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', desbloquearAudioTimbre);
+      window.removeEventListener('keydown', desbloquearAudioTimbre);
+    };
+  }, []);
+
+  const sesionActiva = Boolean(usuarioActivo) && !modalPinAbierto;
+
+  const procesarAlertas = useCallback(
+    (listaAlertas: Array<{ id: string; mensaje: string }>) => {
+      setAlertas(listaAlertas);
+      const hayNueva = listaAlertas.some((a) => !alertasVistasRef.current.has(a.id));
+      alertasVistasRef.current = new Set(listaAlertas.map((a) => a.id));
+      if (!sesionActiva) return;
+      if (!alertasInicializadasRef.current) {
+        alertasInicializadasRef.current = true;
+        if (listaAlertas.length > 0) {
+          tocarTimbreAlerta();
+        }
+      } else if (hayNueva) {
+        tocarTimbreAlerta();
+      }
+    },
+    [sesionActiva]
+  );
+
   // Carga de datos
   const cargarDatos = useCallback(async () => {
+    if (!sesionActiva) return;
     try {
       const [resMesas, resAlertas, resCats, resProds, resStats] = await Promise.all([
         fetchMesas(),
@@ -224,7 +259,7 @@ export default function PCControlPage() {
       ]);
 
       setMesas(resMesas.mesas || []);
-      setAlertas(resAlertas.alertas || []);
+      procesarAlertas(resAlertas.alertas || []);
       setCategorias(resCats.categorias || []);
       setProductos(resProds.productos || []);
       if (resStats) {
@@ -236,17 +271,31 @@ export default function PCControlPage() {
     } catch (e) {
       console.warn('No se pudo sincronizar datos (backend sin conexión):', e);
     }
-  }, []);
+  }, [procesarAlertas]);
 
   useEffect(() => {
+    if (!sesionActiva) {
+      alertasInicializadasRef.current = false;
+      return;
+    }
     cargarDatos();
-    const interval = setInterval(cargarDatos, 4000);
+    const interval = setInterval(cargarDatos, 3000);
+    // Polling rápido cada 1s solo para alertas para que el timbre suene casi al instante
+    const intervalAlertas = setInterval(async () => {
+      try {
+        const resAlertas = await fetchAlertasActivas();
+        procesarAlertas(resAlertas.alertas || []);
+      } catch {
+        // silencioso si el backend no responde
+      }
+    }, 1000);
     window.addEventListener('billard_chamo_pedidos_actualizados', cargarDatos);
     return () => {
       clearInterval(interval);
+      clearInterval(intervalAlertas);
       window.removeEventListener('billard_chamo_pedidos_actualizados', cargarDatos);
     };
-  }, [cargarDatos]);
+  }, [sesionActiva, cargarDatos, procesarAlertas]);
 
   // Manejadores de Mesas
   const handleAbrirMesa = async (mesaId: string, data: any) => {
@@ -258,6 +307,7 @@ export default function PCControlPage() {
       }
     } catch (err: any) {
       alert(err.message);
+      throw err;
     }
   };
 
@@ -270,6 +320,7 @@ export default function PCControlPage() {
       }
     } catch (err: any) {
       alert(err.message);
+      throw err;
     }
   };
 
@@ -282,6 +333,7 @@ export default function PCControlPage() {
       }
     } catch (err: any) {
       alert(err.message);
+      throw err;
     }
   };
 
@@ -389,6 +441,7 @@ export default function PCControlPage() {
       });
     } catch (err: any) {
       alert(err.message);
+      throw err;
     }
   };
 

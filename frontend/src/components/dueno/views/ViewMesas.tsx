@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Beer,
   Tag,
@@ -26,6 +26,7 @@ import {
   toggleLuzMesa,
   actualizarPuntosJugador,
   cargarTiempoACuenta,
+  reanudarMesa,
 } from '@/lib/api';
 
 interface Jugador {
@@ -34,6 +35,7 @@ interface Jugador {
   puntos_carambolas: number;
   posicion: number;
   consumo_bar?: number;
+  es_turno?: boolean;
 }
 
 interface SesionMesa {
@@ -43,10 +45,13 @@ interface SesionMesa {
   hora_inicio: string;
   tarifa_hora_aplicada: number;
   minutos_transcurridos: number;
+  segundos_transcurridos?: number;
   costo_tiempo: number;
   total_pedidos: number;
   total_acumulado: number;
   jugadores: Jugador[];
+  marcador_jugadores?: Jugador[];
+  marcador_set?: { numero_set: number; estado: string; turno_posicion: number } | null;
 }
 
 export interface Mesa {
@@ -220,12 +225,26 @@ export default function ViewMesas({
   const [titularCobro, setTitularCobro] = useState<string>('');
   const [busquedaTitularCobro, setBusquedaTitularCobro] = useState<string>('');
 
-  // Cronómetro local
-  const [segundosExtra, setSegundosExtra] = useState<number>(0);
+  // Cronómetro sincronizado con el servidor (sin saltos ni desfases)
+  const [ahoraMs, setAhoraMs] = useState<number>(() => Date.now());
+  const baseStartMapRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const now = Date.now();
+    for (const m of mesas) {
+      const s = m.sesion;
+      if (!s) continue;
+      const serverSeg = s.segundos_transcurridos ?? s.minutos_transcurridos * 60;
+      const candidate = now - serverSeg * 1000;
+      const prev = baseStartMapRef.current[s.sesion_id];
+      if (prev === undefined || m.estado === 'pausa' || Math.abs(candidate - prev) > 1500) {
+        baseStartMapRef.current[s.sesion_id] = candidate;
+      }
+    }
+  }, [mesas]);
   useEffect(() => {
     const timer = setInterval(() => {
-      setSegundosExtra((prev) => (prev + 1) % 60);
-    }, 1000);
+      setAhoraMs(Date.now());
+    }, 250);
     return () => clearInterval(timer);
   }, []);
 
@@ -240,13 +259,24 @@ export default function ViewMesas({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [modalCobrar, modalAbrir]);
 
-  const mesasEnJuego = mesas.filter((m) => m.estado === 'en_juego').length;
+  const mesasEnJuego = mesas.filter((m) => m.estado === 'en_juego' || m.estado === 'pausa').length;
   const mesaActiva = mesas.find((m) => m.id === mesaSeleccionadaId) || mesas[0];
 
-  const formatearTiempo = (minutos: number, seg: number = 0) => {
-    const h = Math.floor(minutos / 60);
-    const m = minutos % 60;
-    const s = seg;
+  const segundosSesion = (s: SesionMesa, pausada: boolean) => {
+    const base = s.segundos_transcurridos ?? s.minutos_transcurridos * 60;
+    if (pausada) return base;
+    const startMs = baseStartMapRef.current[s.sesion_id];
+    if (startMs !== undefined) {
+      return Math.max(0, Math.floor((ahoraMs - startMs) / 1000));
+    }
+    return base;
+  };
+
+  const formatearTiempo = (totalSegundos: number) => {
+    const total = Math.max(0, Math.floor(totalSegundos));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
@@ -318,10 +348,14 @@ export default function ViewMesas({
     if (metodoPagoSeleccionado === 'efectivo' && (efectivoRecibido || 0) < totalALiquidar) {
       return;
     }
-    await onCerrarMesa(modalCobrar.id, metodoPagoSeleccionado, titularElegido);
-    setModalCobrar(null);
-    setEfectivoRecibido(0);
-    setModalPagoRealizado({ mesaNumero, total: totalALiquidar });
+    try {
+      await onCerrarMesa(modalCobrar.id, metodoPagoSeleccionado, titularElegido);
+      setModalCobrar(null);
+      setEfectivoRecibido(0);
+      setModalPagoRealizado({ mesaNumero, total: totalALiquidar });
+    } catch {
+      // El error ya fue notificado; no cerrar el modal ni mostrar "Pago realizado"
+    }
   };
 
   const handleCargarACuentaYNuevoTiempo = async () => {
@@ -426,7 +460,8 @@ export default function ViewMesas({
           {/* Distribución de las mesas en el salón (auto adaptada sin scroll) */}
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4 items-center justify-items-center py-2 flex-1 content-center">
             {mesas.map((mesa) => {
-              const enJuego = mesa.estado === 'en_juego';
+              const enPausa = mesa.estado === 'pausa';
+              const enJuego = mesa.estado === 'en_juego' || enPausa;
               const isSelected = mesa.id === mesaActiva?.id;
               const sesion = mesa.sesion;
               const esPrepago = sesion?.modalidad_tiempo === 'prepago';
@@ -464,10 +499,12 @@ export default function ViewMesas({
                         : 'shadow-md'
                     }`}
                   >
-                    {/* Paño del tapiz */}
+                      {/* Paño del tapiz */}
                     <div
                       className={`w-full h-full rounded-md flex flex-col justify-between p-2 relative overflow-hidden transition-all duration-300 ${
-                        enJuego
+                        enPausa
+                          ? 'table-felt-warn'
+                          : enJuego
                           ? esPrepago
                             ? 'table-felt-warn'
                             : 'table-felt-busy'
@@ -481,12 +518,14 @@ export default function ViewMesas({
                         </span>
                         <span
                           className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                            enJuego
+                            enPausa
+                              ? 'bg-amber-400 text-[#28353E] animate-pulse'
+                              : enJuego
                               ? 'bg-white/25 text-white animate-pulse'
                               : 'bg-black/30 text-emerald-200'
                           }`}
                         >
-                          {enJuego ? (esPrepago ? 'Prepago' : 'Jugando') : 'Libre'}
+                          {enPausa ? 'Pausada' : enJuego ? (esPrepago ? 'Prepago' : 'Jugando') : 'Libre'}
                         </span>
                       </div>
 
@@ -513,7 +552,7 @@ export default function ViewMesas({
                         </span>
                         {enJuego && sesion ? (
                           <span className="font-mono font-black text-[11px] text-white bg-black/40 px-1 py-0.5 rounded border border-white/20 drop-shadow">
-                            {formatearTiempo(sesion.minutos_transcurridos, segundosExtra)}
+                            {formatearTiempo(segundosSesion(sesion, enPausa))}
                           </span>
                         ) : (
                           <span className="text-[9.5px] font-bold text-emerald-300">
@@ -568,18 +607,44 @@ export default function ViewMesas({
                 </div>
               </div>
 
-              {/* Contenido en Juego */}
-              {mesaActiva.estado === 'en_juego' && mesaActiva.sesion ? (
+              {/* Contenido en Juego o Pausada */}
+              {(mesaActiva.estado === 'en_juego' || mesaActiva.estado === 'pausa') && mesaActiva.sesion ? (
                 <>
+                  {mesaActiva.estado === 'pausa' && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-black text-amber-900 uppercase leading-none">Mesa en pausa</p>
+                        <p className="text-[10px] font-semibold text-amber-700 mt-1">Cuenta solicitada · elige a quién cobrar o reanuda</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await reanudarMesa(mesaActiva.id);
+                            window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
+                          } catch (e) {
+                            alert((e as Error).message);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#184A35] hover:bg-[#123828] text-white text-[11px] font-black shrink-0 cursor-pointer active:scale-95"
+                      >
+                        Reanudar
+                      </button>
+                    </div>
+                  )}
                   {/* Cronómetro Digital */}
                   <div className="bg-[var(--ink)] rounded-xl p-3 text-white text-center shadow-sm">
                     <div className="flex items-center justify-between text-[11px] text-slate-300 font-semibold mb-0.5">
                       <span>{mesaActiva.sesion.modalidad_tiempo === 'prepago' ? 'Mesa en Prepago' : 'Tiempo en Curso'}</span>
-                      <span className="text-emerald-400 font-mono text-[10px] font-bold">● En vivo</span>
+                      {mesaActiva.estado === 'pausa' ? (
+                        <span className="text-amber-400 font-mono text-[10px] font-bold">● En pausa</span>
+                      ) : (
+                        <span className="text-emerald-400 font-mono text-[10px] font-bold">● En vivo</span>
+                      )}
                     </div>
 
-                    <div className="text-3xl font-mono font-black tracking-widest text-emerald-400 py-0.5 drop-shadow">
-                      {formatearTiempo(mesaActiva.sesion.minutos_transcurridos, segundosExtra)}
+                    <div className={`text-3xl font-mono font-black tracking-widest py-0.5 drop-shadow ${mesaActiva.estado === 'pausa' ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {formatearTiempo(segundosSesion(mesaActiva.sesion, mesaActiva.estado === 'pausa'))}
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1.5 border-t border-slate-700 mt-1">
@@ -591,39 +656,47 @@ export default function ViewMesas({
                   </div>
 
                   {/* Marcadores de Carambolas */}
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-[11px] font-bold text-[var(--navy)] flex items-center justify-between">
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5" />
-                        Marcador de Carambolas
-                      </span>
-                      <span className="text-[10px] text-emerald-600 font-bold">● En juego</span>
-                    </span>
+                  {(() => {
+                    const jugadoresMarcador =
+                      mesaActiva.sesion.marcador_jugadores && mesaActiva.sesion.marcador_jugadores.length > 0
+                        ? mesaActiva.sesion.marcador_jugadores
+                        : mesaActiva.sesion.jugadores;
+                    const setInfo = mesaActiva.sesion.marcador_set;
+                    return (
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-bold text-[var(--navy)] flex items-center justify-between">
+                          <span className="flex items-center gap-1">
+                            <Users className="w-3.5 h-3.5" />
+                            Marcador de Carambolas{setInfo ? ` · Set #${setInfo.numero_set}` : ''}
+                          </span>
+                          <span className={`text-[10px] font-bold ${setInfo?.estado === 'finalizada' ? 'text-amber-600' : 'text-emerald-600'}`}>
+                            {setInfo?.estado === 'finalizada' ? '● Finalizado' : '● En juego'}
+                          </span>
+                        </span>
 
-                    <div className="flex flex-col gap-1 max-h-28 overflow-hidden">
-                      {mesaActiva.sesion.jugadores.slice(0, 3).map((j) => (
-                        <div
-                          key={j.id}
-                          className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[var(--page)] border border-[var(--slate)]/20"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <div className="w-5 h-5 rounded-md bg-[var(--ink)] text-white text-[9px] font-black flex items-center justify-center">
-                              {getInitials(j.nombre)}
+                        <div className="grid !grid-cols-2 gap-1.5">
+                          {jugadoresMarcador.map((j, idx) => (
+                            <div
+                              key={j.id}
+                              className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-5 h-5 rounded bg-[#28353E] text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                  {j.posicion || idx + 1}
+                                </span>
+                                <span className="text-xs font-bold text-[var(--ink)] truncate">
+                                  {j.nombre === 'Mesa' ? 'Mesa General' : j.nombre}
+                                </span>
+                              </div>
+                              <span className="font-mono font-black text-xs text-[#184A35] shrink-0">
+                                {j.puntos_carambolas || 0} pts
+                              </span>
                             </div>
-                            <span className="text-xs font-bold text-[var(--ink)] truncate max-w-[110px]">
-                              {j.nombre === 'Mesa' ? 'Mesa General' : j.nombre}
-                            </span>
-                          </div>
-
-                          <div className="bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">
-                            <span className="font-mono font-black text-xs text-[var(--ink)]">
-                              {j.puntos_carambolas || 0} pts
-                            </span>
-                          </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                  </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Desglose de Cobro */}
                   <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col gap-1 text-xs">
@@ -671,7 +744,7 @@ export default function ViewMesas({
                 width: '100%',
               }}
             >
-              {mesaActiva.estado === 'en_juego' ? (
+              {(mesaActiva.estado === 'en_juego' || mesaActiva.estado === 'pausa') ? (
                 <>
                   <button
                     onClick={() => onAbrirPedidoMesa(mesaActiva.id)}

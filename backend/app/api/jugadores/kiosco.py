@@ -1,5 +1,5 @@
 # pyright: reportArgumentType=false, reportCallIssue=false, reportIndexIssue=false, reportOptionalSubscript=false, reportGeneralTypeIssues=false
-"""Entorno 2 Â· Tablet de mesa (Kiosco): marcador por sets, tacadas y solicitudes a la caja."""
+"""Entorno 2 · Tablet de mesa (Kiosco): marcador por sets, tacadas y solicitudes a la caja."""
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -11,8 +11,8 @@ router = APIRouter(prefix="/api/kiosco", tags=["Kiosco Mesa"])
 TIPOS_SOLICITUD = {
     "llamado_mesero": "Llama al mesero",
     "solicitud_cuenta": "Pide la cuenta",
-    "solicitud_tiempo": "Pide mÃ¡s tiempo",
-    "nuevo_set": "IniciÃ³ un nuevo set",
+    "solicitud_tiempo": "Pide más tiempo",
+    "nuevo_set": "Inició un nuevo set",
 }
 
 _KIOSCO_LISTO = False
@@ -46,6 +46,8 @@ def _asegurar_tablas_kiosco(cur):
             mayor_tacada INT NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_partidas_sesion ON partidas_mesa(sesion_id);
+        ALTER TABLE partidas_mesa ADD COLUMN IF NOT EXISTS tacada_actual INT NOT NULL DEFAULT 0;
+        ALTER TABLE partidas_mesa ADD COLUMN IF NOT EXISTS entrada_contada BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE alertas_mesa DROP CONSTRAINT IF EXISTS alertas_mesa_tipo_check;
         ALTER TABLE alertas_mesa ADD CONSTRAINT alertas_mesa_tipo_check
             CHECK (tipo IN ('llamado_mesero', 'solicitud_cuenta', 'alerta_tiempo', 'solicitud_tiempo', 'nuevo_set'));
@@ -60,7 +62,7 @@ class NuevaPartidaRequest(BaseModel):
 
 class TacadaRequest(BaseModel):
     jugador_id: str
-    puntos: int  # carambolas hechas en la entrada (0 = fallÃ³)
+    puntos: int  # carambolas hechas en la entrada (0 = falló)
 
 
 class AjusteRequest(BaseModel):
@@ -106,6 +108,7 @@ def estado_mesa(numero: int):
             partida = None
             sets = []
             solicitudes = []
+            consumos = []
             if mesa.get("sesion"):
                 sid = mesa["sesion"]["sesion_id"]
                 partida = _partida_actual(cur, sid)
@@ -117,12 +120,22 @@ def estado_mesa(numero: int):
                     ORDER BY p.numero_set
                 """, (sid,))
                 sets = cur.fetchall()
+                cur.execute("""
+                    SELECT dp.id, pr.nombre AS producto, dp.cantidad, dp.precio_unitario,
+                           dp.subtotal, dp.nota, p.deportista, p.estado
+                    FROM pedidos p
+                    JOIN detalle_pedidos dp ON dp.pedido_id = p.id
+                    JOIN productos pr ON pr.id = dp.producto_id
+                    WHERE p.sesion_id = %s AND p.estado NOT IN ('anulado', 'cancelado')
+                    ORDER BY p.id ASC, dp.id ASC
+                """, (sid,))
+                consumos = cur.fetchall()
             cur.execute("""
                 SELECT id, tipo, mensaje, creado_el FROM alertas_mesa
                 WHERE mesa_id = %s AND atendida = false ORDER BY creado_el
             """, (mesa["id"],))
             solicitudes = cur.fetchall()
-    return {"mesa": mesa, "partida": partida, "sets": sets, "solicitudes": solicitudes}
+    return {"mesa": mesa, "partida": partida, "sets": sets, "solicitudes": solicitudes, "consumos": consumos}
 
 
 @router.post("/mesa/{numero}/partida")
@@ -134,7 +147,7 @@ def nueva_partida(numero: int, req: NuevaPartidaRequest):
         raise HTTPException(status_code=400, detail="La meta de carambolas debe ser mayor a 0")
     mesa = _mesa_por_numero(numero)
     if not mesa.get("sesion"):
-        raise HTTPException(status_code=400, detail="La mesa no estÃ¡ abierta. Solicita la apertura en caja.")
+        raise HTTPException(status_code=400, detail="La mesa no está abierta. Solicita la apertura en caja.")
     sid = mesa["sesion"]["sesion_id"]
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -158,7 +171,7 @@ def nueva_partida(numero: int, req: NuevaPartidaRequest):
             if siguiente > 1:
                 cur.execute(
                     "INSERT INTO alertas_mesa (mesa_id, tipo, mensaje) VALUES (%s, 'nuevo_set', %s)",
-                    (mesa["id"], f"Mesa {numero}: iniciÃ³ el set #{siguiente}"),
+                    (mesa["id"], f"Mesa {numero}: inició el set #{siguiente}"),
                 )
             return {"ok": True, "partida": _partida_actual(cur, sid)}
 
@@ -169,14 +182,14 @@ def _cargar_partida_en_juego(cur, partida_id):
     if not partida:
         raise HTTPException(status_code=404, detail="Partida no encontrada")
     if partida["estado"] != "en_juego":
-        raise HTTPException(status_code=400, detail="La partida ya finalizÃ³. Inicia un nuevo set.")
+        raise HTTPException(status_code=400, detail="La partida ya finalizó. Inicia un nuevo set.")
     return partida
 
 
 @router.post("/partida/{partida_id}/tacada")
 def registrar_tacada(partida_id: str, req: TacadaRequest):
     if req.puntos < 0 or req.puntos > 99:
-        raise HTTPException(status_code=400, detail="Tacada invÃ¡lida")
+        raise HTTPException(status_code=400, detail="Tacada inválida")
     with get_db() as conn:
         with conn.cursor() as cur:
             _asegurar_tablas_kiosco(cur)
@@ -209,12 +222,54 @@ def ajustar_puntos(partida_id: str, req: AjusteRequest):
         with conn.cursor() as cur:
             _asegurar_tablas_kiosco(cur)
             partida = _cargar_partida_en_juego(cur, partida_id)
-            cur.execute("""
-                UPDATE jugadores_partida SET puntos = GREATEST(0, puntos + %s)
-                WHERE id = %s AND partida_id = %s RETURNING id
-            """, (req.delta, req.jugador_id, partida_id))
-            if not cur.fetchone():
+            cur.execute(
+                "SELECT id, posicion, puntos, entradas FROM jugadores_partida WHERE id = %s AND partida_id = %s",
+                (req.jugador_id, partida_id),
+            )
+            jug_actual = cur.fetchone()
+            if not jug_actual:
                 raise HTTPException(status_code=404, detail="Jugador no pertenece a la partida")
+
+            es_turno = int(jug_actual["posicion"]) == int(partida["turno_posicion"])
+            tacada_actual = int(partida.get("tacada_actual") or 0)
+            entrada_contada = bool(partida.get("entrada_contada"))
+
+            if es_turno:
+                nueva_tacada = max(0, tacada_actual + req.delta)
+                sumar_entrada = 1 if (req.delta > 0 and not entrada_contada) else 0
+                cur.execute("""
+                    UPDATE jugadores_partida
+                    SET puntos = GREATEST(0, puntos + %s),
+                        entradas = entradas + %s,
+                        mayor_tacada = GREATEST(mayor_tacada, %s)
+                    WHERE id = %s AND partida_id = %s
+                    RETURNING id, posicion, puntos
+                """, (req.delta, sumar_entrada, nueva_tacada if req.delta > 0 else 0, req.jugador_id, partida_id))
+                jug = cur.fetchone()
+                cur.execute("""
+                    UPDATE partidas_mesa
+                    SET tacada_actual = %s,
+                        entrada_contada = %s
+                    WHERE id = %s
+                """, (nueva_tacada, entrada_contada or (req.delta > 0), partida_id))
+            else:
+                sumar_entrada = 1 if (req.delta > 0 and int(jug_actual["entradas"] or 0) == 0) else 0
+                cur.execute("""
+                    UPDATE jugadores_partida
+                    SET puntos = GREATEST(0, puntos + %s),
+                        entradas = entradas + %s,
+                        mayor_tacada = GREATEST(mayor_tacada, %s)
+                    WHERE id = %s AND partida_id = %s
+                    RETURNING id, posicion, puntos
+                """, (req.delta, sumar_entrada, max(0, req.delta), req.jugador_id, partida_id))
+                jug = cur.fetchone()
+
+            meta = partida["meta_carambolas"]
+            if meta and jug["puntos"] >= meta:
+                cur.execute("""
+                    UPDATE partidas_mesa SET estado = 'finalizada', ganador_posicion = %s,
+                        finalizado_el = CURRENT_TIMESTAMP WHERE id = %s
+                """, (jug["posicion"], partida_id))
             return {"ok": True, "partida": _partida_actual(cur, partida["sesion_id"])}
 
 
@@ -225,15 +280,26 @@ def cambiar_turno(partida_id: str, posicion: int):
             _asegurar_tablas_kiosco(cur)
             partida = _cargar_partida_en_juego(cur, partida_id)
             if posicion < 1 or posicion > int(partida["num_jugadores"]):
-                raise HTTPException(status_code=400, detail="Turno invÃ¡lido")
-            cur.execute("UPDATE partidas_mesa SET turno_posicion = %s WHERE id = %s", (posicion, partida_id))
+                raise HTTPException(status_code=400, detail="Turno inválido")
+            if int(partida["turno_posicion"]) != posicion:
+                if not partida.get("entrada_contada"):
+                    cur.execute("""
+                        UPDATE jugadores_partida
+                        SET entradas = entradas + 1
+                        WHERE partida_id = %s AND posicion = %s
+                    """, (partida_id, partida["turno_posicion"]))
+                cur.execute("""
+                    UPDATE partidas_mesa
+                    SET turno_posicion = %s, tacada_actual = 0, entrada_contada = FALSE
+                    WHERE id = %s
+                """, (posicion, partida_id))
             return {"ok": True, "partida": _partida_actual(cur, partida["sesion_id"])}
 
 
 @router.post("/mesa/{numero}/solicitud")
 def crear_solicitud(numero: int, req: SolicitudRequest):
     if req.tipo not in TIPOS_SOLICITUD:
-        raise HTTPException(status_code=400, detail="Tipo de solicitud invÃ¡lido")
+        raise HTTPException(status_code=400, detail="Tipo de solicitud inválido")
     mesa = _mesa_por_numero(numero)
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -250,4 +316,16 @@ def crear_solicitud(numero: int, req: SolicitudRequest):
             cur.execute("""
                 INSERT INTO alertas_mesa (mesa_id, tipo, mensaje) VALUES (%s, %s, %s) RETURNING id
             """, (mesa["id"], req.tipo, mensaje[:255]))
-            return {"ok": True, "duplicada": False, "alerta_id": cur.fetchone()["id"]}
+            alerta_id = cur.fetchone()["id"]
+            if req.tipo == "solicitud_cuenta" and mesa.get("sesion"):
+                cur.execute("""
+                    UPDATE sesiones_mesa
+                    SET estado = 'pausada', actualizado_el = CURRENT_TIMESTAMP
+                    WHERE id = %s AND estado = 'activa'
+                """, (mesa["sesion"]["sesion_id"],))
+                cur.execute("""
+                    UPDATE mesas
+                    SET estado = 'pausa', actualizado_el = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                """, (mesa["id"],))
+            return {"ok": True, "duplicada": False, "alerta_id": alerta_id}

@@ -774,3 +774,10 @@ export const kioscoCambiarTurno = (partidaId: string, posicion: number) =>
   kioscoReq(`/partida/${partidaId}/turno/${posicion}`, {});
 export const kioscoSolicitud = (numero: number, tipo: string, detalle?: string) =>
   kioscoReq(`/mesa/${numero}/solicitud`, { tipo, detalle });
+
+export async function reanudarMesa(mesaId: string) {
+  const res = await fetch(`${API_BASE}/mesas/${mesaId}/reanudar`, { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || 'Error al reanudar la mesa');
+  return data;
+}
