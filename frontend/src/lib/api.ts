@@ -68,6 +68,7 @@ export async function guardarProducto(data: {
   precio_costo: number;
   stock_actual?: number;
   stock_minimo?: number;
+  proveedor?: string;
   activo?: boolean;
 }) {
   const res = await fetch(`${API_BASE}/productos`, {
@@ -84,9 +85,13 @@ export async function guardarProducto(data: {
 
 export async function actualizarProductoApi(productoId: string, data: {
   nombre: string;
+  categoria_nombre?: string;
+  categoria_id?: string;
   precio_venta: number;
   precio_costo: number;
+  stock_actual?: number;
   stock_minimo?: number;
+  proveedor?: string;
   activo?: boolean;
 }) {
   const res = await fetch(`${API_BASE}/productos/${productoId}`, {
@@ -97,6 +102,51 @@ export async function actualizarProductoApi(productoId: string, data: {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || "Error al actualizar producto");
+  }
+  return res.json();
+}
+
+export async function ajustarStockProducto(
+  productoId: string,
+  cantidad: number,
+  motivo: string = "reposicion_rapida",
+  extra?: {
+    tipo?: string;
+    proveedor?: string;
+    precio_costo?: number;
+    costo_total?: number;
+    registrar_egreso?: boolean;
+    metodo_pago?: string;
+  }
+) {
+  const res = await fetch(`${API_BASE}/productos/${productoId}/stock`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cantidad, motivo, ...(extra || {}) }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al ajustar stock");
+  }
+  return res.json();
+}
+
+export async function fetchMovimientosInventario(productoId?: string, limite: number = 80) {
+  const params = new URLSearchParams();
+  if (productoId) params.append("producto_id", productoId);
+  params.append("limite", String(limite));
+  const res = await fetch(`${API_BASE}/productos/movimientos?${params.toString()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Error al obtener movimientos de inventario");
+  return res.json();
+}
+
+export async function revertirMovimientoInventarioApi(movimientoId: string) {
+  const res = await fetch(`${API_BASE}/productos/movimientos/${movimientoId}/revertir`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al revertir movimiento");
   }
   return res.json();
 }
@@ -115,6 +165,86 @@ export async function eliminarProductoApi(productoId: string) {
 export async function fetchCategorias() {
   const res = await fetch(`${API_BASE}/productos/categorias`, { cache: 'no-store' });
   if (!res.ok) throw new Error("Error al obtener categorías");
+  return res.json();
+}
+
+export async function crearCategoriaApi(data: { nombre: string; icono?: string; color?: string }) {
+  const res = await fetch(`${API_BASE}/productos/categorias`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al crear categoría");
+  }
+  return res.json();
+}
+
+export async function actualizarCategoriaApi(categoriaId: string, data: { nombre: string; icono?: string; color?: string }) {
+  const res = await fetch(`${API_BASE}/productos/categorias/${categoriaId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al actualizar categoría");
+  }
+  return res.json();
+}
+
+export async function eliminarCategoriaApi(categoriaId: string) {
+  const res = await fetch(`${API_BASE}/productos/categorias/${categoriaId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al eliminar categoría");
+  }
+  return res.json();
+}
+
+export async function fetchProveedores() {
+  const res = await fetch(`${API_BASE}/productos/proveedores`, { cache: 'no-store' });
+  if (!res.ok) throw new Error("Error al obtener proveedores");
+  return res.json();
+}
+
+export async function crearProveedorApi(data: { nombre: string; contacto?: string; telefono?: string }) {
+  const res = await fetch(`${API_BASE}/productos/proveedores`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al crear proveedor");
+  }
+  return res.json();
+}
+
+export async function actualizarProveedorApi(proveedorId: string, data: { nombre: string; contacto?: string; telefono?: string }) {
+  const res = await fetch(`${API_BASE}/productos/proveedores/${proveedorId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al actualizar proveedor");
+  }
+  return res.json();
+}
+
+export async function eliminarProveedorApi(proveedorId: string) {
+  const res = await fetch(`${API_BASE}/productos/proveedores/${proveedorId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al eliminar proveedor");
+  }
   return res.json();
 }
 

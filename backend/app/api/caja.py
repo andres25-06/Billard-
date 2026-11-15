@@ -19,6 +19,40 @@ class MovimientoManualRequest(BaseModel):
     monto: float
     descripcion: str
 
+def _sincronizar_egresos_inventario_turno(cur, turno_id: str) -> None:
+    """Vincula al turno activo los egresos de compras de inventario del día que aún no tengan movimiento_caja_id."""
+    try:
+        cur.execute("""
+            SELECT m.id, m.cantidad, m.costo_total, m.metodo_pago, p.nombre AS producto_nombre, p.proveedor
+            FROM movimientos_inventario m
+            JOIN productos p ON p.id = m.producto_id
+            WHERE COALESCE(m.registrar_egreso, false) = true
+              AND COALESCE(m.costo_total, 0) > 0
+              AND m.movimiento_caja_id IS NULL
+              AND m.creado_el >= CURRENT_DATE
+        """)
+        pendientes = cur.fetchall()
+        for pend in pendientes:
+            prov_txt = f" ({pend['proveedor']})" if pend.get("proveedor") else ""
+            desc = f"Compra inventario: +{pend['cantidad']} {pend['producto_nombre']}{prov_txt}"
+            metodo = (pend.get("metodo_pago") or "efectivo").lower().strip()
+            if metodo not in ("efectivo", "nequi", "daviplata", "tarjeta_debito", "tarjeta_credito", "transferencia", "mixto"):
+                metodo = "efectivo"
+            cur.execute("""
+                INSERT INTO movimientos_caja (turno_id, tipo, metodo_pago, monto, descripcion, usuario_id)
+                VALUES (%s, 'egreso_gasto', %s, %s, %s, (SELECT id FROM usuarios LIMIT 1))
+                RETURNING id
+            """, (turno_id, metodo, float(pend["costo_total"]), desc))
+            mc = cur.fetchone()
+            if mc:
+                cur.execute(
+                    "UPDATE movimientos_inventario SET movimiento_caja_id = %s WHERE id = %s",
+                    (mc["id"], pend["id"]),
+                )
+    except Exception:
+        pass
+
+
 @router.get("/turno-activo")
 def obtener_turno_activo():
     with get_db() as conn:
@@ -35,6 +69,8 @@ def obtener_turno_activo():
             turno = cur.fetchone()
             if not turno:
                 return {"turno": None, "mensaje": "No hay ningún turno de caja abierto actualmente"}
+
+            _sincronizar_egresos_inventario_turno(cur, str(turno["id"]))
 
             # Resumen de movimientos del turno
             cur.execute("""

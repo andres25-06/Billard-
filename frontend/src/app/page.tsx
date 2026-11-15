@@ -111,7 +111,7 @@ export default function PCControlPage() {
         fetchMesas(),
         fetchAlertasActivas(),
         fetchCategorias(),
-        fetchProductos(),
+        fetchProductos(undefined, false),
         fetchSidebarStats(),
       ]);
 
@@ -128,7 +128,11 @@ export default function PCControlPage() {
   useEffect(() => {
     cargarDatos();
     const interval = setInterval(cargarDatos, 4000);
-    return () => clearInterval(interval);
+    window.addEventListener('billard_chamo_pedidos_actualizados', cargarDatos);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('billard_chamo_pedidos_actualizados', cargarDatos);
+    };
   }, [cargarDatos]);
 
   // Manejadores de Mesas

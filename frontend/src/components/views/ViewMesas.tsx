@@ -1119,10 +1119,12 @@ export default function ViewMesas({
                   Teléfono / WhatsApp (opcional)
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={12}
                   value={nuevoClienteTelefono}
-                  onChange={(e) => setNuevoClienteTelefono(e.target.value)}
-                  placeholder="Ej: 300 123 4567"
+                  onChange={(e) => setNuevoClienteTelefono(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Ej: 3001234567"
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-mono font-semibold text-[#28353E] focus:outline-none focus:ring-2 focus:ring-[#184A35]"
                 />
               </div>

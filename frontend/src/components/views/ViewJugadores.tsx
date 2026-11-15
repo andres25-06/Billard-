@@ -299,70 +299,106 @@ export default function ViewJugadores() {
         )}
       </div>
 
-      {/* Modal Crear / Editar */}
+      {/* Modal Crear / Editar Jugador (Diseño Unificado .modal / .m-head / .m-foot) */}
       {modalAbierto && (
         <div
+          className="overlay show"
+          style={{ zIndex: 85 }}
           onClick={() => setModalAbierto(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
         >
           <form
+            className="modal"
+            style={{ width: 'min(520px, 94vw)' }}
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleGuardar}
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <User className="w-5 h-5 text-emerald-700" />
-                <h3 className="text-base font-extrabold text-slate-900">
-                  {editando ? 'Editar Jugador' : 'Nuevo Jugador'}
-                </h3>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 font-['JetBrains_Mono',monospace] text-[11px] font-bold">
-                  <Hash className="w-3 h-3" />
-                  {editando?.codigo ? editando.codigo : 'Carnet Auto'}
-                </span>
+            <div className="m-head" style={{ padding: '16px 22px' }}>
+              <div
+                className="c-num"
+                style={{
+                  background: '#184A35',
+                  color: '#fff',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '11px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <User className="w-4 h-4" />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <h3 style={{ fontSize: '15.5px', fontWeight: 800, margin: 0, color: 'var(--c900)' }}>
+                    {editando ? 'Editar Jugador' : 'Nuevo Jugador'}
+                  </h3>
+                  <span
+                    style={{
+                      padding: '2px 8px',
+                      borderRadius: '7px',
+                      background: '#F1F5F9',
+                      color: '#475569',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      fontFamily: 'JetBrains Mono, monospace',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                    }}
+                  >
+                    <Hash className="w-3 h-3" />
+                    {editando?.codigo ? editando.codigo : 'Carnet Auto'}
+                  </span>
+                </div>
+                <p style={{ fontSize: '11.5px', color: 'var(--c400)', margin: 0 }}>
+                  Ficha de deportista para asignar mesas y consumos de barra
+                </p>
               </div>
               <button
                 type="button"
+                className="x"
                 onClick={() => setModalAbierto(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                title="Cerrar"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {error && (
-              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
-                {error}
-              </div>
-            )}
-
-            {homonimosDetectados.length > 0 && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
-                <div className="flex items-center gap-1.5 font-extrabold text-amber-800">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Ya existe un jugador con este mismo nombre:</span>
+            <div className="m-body" style={{ padding: '18px 22px', gap: '12px' }}>
+              {error && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                  {error}
                 </div>
-                <ul className="pl-5 list-disc text-[11px] font-semibold text-amber-800">
-                  {homonimosDetectados.map((h) => (
-                    <li key={h.id}>
-                      <span className="font-['JetBrains_Mono',monospace] font-bold">
-                        #{h.codigo || 'J'}
-                      </span>{' '}
-                      · {h.nombre}
-                      {h.apodo ? ` ("${h.apodo}")` : ''}
-                      {h.referencia ? ` — Ref: ${h.referencia}` : ''}
-                    </li>
-                  ))}
-                </ul>
-                <p className="text-[11px] text-amber-700 pt-0.5">
-                  Agrega una <strong>Referencia / Distintivo</strong> abajo para no mezclar sus cuentas en mesas y barra.
-                </p>
-              </div>
-            )}
+              )}
 
-            <div className="space-y-3">
+              {homonimosDetectados.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+                  <div className="flex items-center gap-1.5 font-extrabold text-amber-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Ya existe un jugador con este mismo nombre:</span>
+                  </div>
+                  <ul className="pl-5 list-disc text-[11px] font-semibold text-amber-800">
+                    {homonimosDetectados.map((h) => (
+                      <li key={h.id}>
+                        <span className="font-['JetBrains_Mono',monospace] font-bold">
+                          #{h.codigo || 'J'}
+                        </span>{' '}
+                        · {h.nombre}
+                        {h.apodo ? ` ("${h.apodo}")` : ''}
+                        {h.referencia ? ` — Ref: ${h.referencia}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[11px] text-amber-700 pt-0.5">
+                    Agrega una <strong>Referencia / Distintivo</strong> abajo para no mezclar sus cuentas en mesas y barra.
+                  </p>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--c600)', display: 'block', marginBottom: '4px' }}>
                   Nombre completo *
                 </label>
                 <input
@@ -370,31 +406,79 @@ export default function ViewJugadores() {
                   value={nombre}
                   onChange={(e) => setNombre(e.target.value)}
                   placeholder="Ej. Carlos Mendoza"
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-emerald-500"
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    borderRadius: '10px',
+                    border: '1.5px solid var(--line)',
+                    background: '#FFFFFF',
+                    color: 'var(--c900)',
+                    outline: 'none',
+                  }}
                   autoFocus
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Apodo (opcional)
-                </label>
-                <input
-                  type="text"
-                  value={apodo}
-                  onChange={(e) => setApodo(e.target.value)}
-                  placeholder="Ej. El Chamo"
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-emerald-500"
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--c600)', display: 'block', marginBottom: '4px' }}>
+                    Apodo (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={apodo}
+                    onChange={(e) => setApodo(e.target.value)}
+                    placeholder="Ej. El Chamo"
+                    style={{
+                      width: '100%',
+                      padding: '9px 12px',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      borderRadius: '10px',
+                      border: '1.5px solid var(--line)',
+                      background: '#FFFFFF',
+                      color: 'var(--c900)',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--c600)', display: 'block', marginBottom: '4px' }}>
+                    Teléfono (números)
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={12}
+                    value={telefono}
+                    onChange={(e) => setTelefono(e.target.value.replace(/\D/g, ''))}
+                    placeholder="Ej. 3001112233"
+                    style={{
+                      width: '100%',
+                      padding: '9px 12px',
+                      fontSize: '12.5px',
+                      fontFamily: 'JetBrains Mono, monospace',
+                      fontWeight: 700,
+                      borderRadius: '10px',
+                      border: '1.5px solid var(--line)',
+                      background: '#FFFFFF',
+                      color: 'var(--c900)',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--c600)', display: 'block', marginBottom: '4px' }}>
                   Referencia / Distintivo{' '}
                   {homonimosDetectados.length > 0 ? (
                     <span className="text-amber-700 font-extrabold">(Recomendado por homónimo *)</span>
                   ) : (
-                    <span className="text-slate-400 font-semibold">(opcional, útil si se llaman igual)</span>
+                    <span className="text-slate-400 font-semibold">(opcional)</span>
                   )}
                 </label>
                 <input
@@ -402,99 +486,109 @@ export default function ViewJugadores() {
                   value={referencia}
                   onChange={(e) => setReferencia(e.target.value)}
                   placeholder="Ej. Vecino centro, Hijo de Don Pedro, Turno noche..."
-                  className={`w-full px-3 py-2 text-sm rounded-xl border focus:outline-none ${
-                    homonimosDetectados.length > 0
-                      ? 'border-amber-400 bg-amber-50/40 focus:border-amber-600'
-                      : 'border-slate-200 focus:border-emerald-500'
-                  }`}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Teléfono (opcional)
-                </label>
-                <input
-                  type="text"
-                  value={telefono}
-                  onChange={(e) => setTelefono(e.target.value)}
-                  placeholder="Ej. 3001112233"
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-emerald-500"
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                    borderRadius: '10px',
+                    border: homonimosDetectados.length > 0 ? '1.5px solid #D97706' : '1.5px solid var(--line)',
+                    background: homonimosDetectados.length > 0 ? '#FFFBEB' : '#FFFFFF',
+                    color: 'var(--c900)',
+                    outline: 'none',
+                  }}
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="m-foot" style={{ padding: '14px 22px', display: 'flex', justifyContent: 'space-between', borderRadius: '0 0 20px 20px' }}>
               <button
                 type="button"
+                className="btn btn-ghost"
                 onClick={() => setModalAbierto(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={guardando}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="btn btn-ok"
+                style={{ background: '#184A35' }}
               >
                 <Check className="w-4 h-4" />
-                <span>{guardando ? 'Guardando...' : 'Guardar'}</span>
+                <span>{guardando ? 'Guardando...' : 'Guardar Jugador'}</span>
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Modal Confirmar Eliminación */}
+      {/* Modal Confirmar Eliminación (Diseño Unificado .modal) */}
       {jugadorAEliminar && (
         <div
+          className="overlay show"
+          style={{ zIndex: 85 }}
           onClick={() => !eliminando && setJugadorAEliminar(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
         >
           <div
+            className="modal"
+            style={{ width: 'min(420px, 92vw)', textAlign: 'center', padding: '24px 22px' }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-sm p-5 space-y-4"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">Eliminar jugador</h3>
-                <p className="text-xs text-slate-500">
-                  ¿Seguro que deseas eliminar a{' '}
-                  <span className="font-bold text-slate-800">
-                    {jugadorAEliminar.codigo ? `#${jugadorAEliminar.codigo} · ` : ''}
-                    {jugadorAEliminar.nombre}
-                  </span>
-                  ?
-                </p>
-              </div>
+            <div
+              style={{
+                width: '52px',
+                height: '52px',
+                borderRadius: '50%',
+                background: 'rgba(224, 83, 95, 0.12)',
+                color: '#E0535F',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 12px',
+              }}
+            >
+              <Trash2 className="w-6 h-6" />
             </div>
 
+            <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--c900)', margin: '0 0 6px' }}>
+              ¿Eliminar a {jugadorAEliminar.codigo ? `#${jugadorAEliminar.codigo} · ` : ''}{jugadorAEliminar.nombre}?
+            </h3>
+            <p style={{ fontSize: '12px', color: 'var(--c600)', margin: '0 0 16px', lineHeight: 1.45 }}>
+              El jugador se removerá de la lista si no tiene cuentas pendientes ni historial activo.
+            </p>
+
             {errorEliminar && (
-              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700 mb-4 text-left">
                 {errorEliminar}
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 type="button"
                 disabled={eliminando}
+                className="btn btn-ghost"
+                style={{ flex: 1, padding: '10px' }}
                 onClick={() => setJugadorAEliminar(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 disabled={eliminando}
+                className="btn"
+                style={{
+                  flex: 1,
+                  padding: '10px',
+                  background: '#E0535F',
+                  color: '#fff',
+                  border: 'none',
+                  fontWeight: 700,
+                }}
                 onClick={confirmarEliminar}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{eliminando ? 'Eliminando...' : 'Eliminar'}</span>
+                {eliminando ? 'Eliminando...' : 'Sí, eliminar'}
               </button>
             </div>
           </div>

@@ -154,7 +154,7 @@ def guardar_cliente(req: ClienteCreateRequest):
 
     apodo_limpio = (req.apodo or "").strip() or None
     ref_limpia = (req.referencia or "").strip() or None
-    tel_limpio = (req.telefono or "").strip() or None
+    tel_limpio = "".join(ch for ch in (req.telefono or "") if ch.isdigit()) or None
 
     with get_db() as conn:
         with conn.cursor() as cur:
@@ -218,7 +218,7 @@ def actualizar_cliente(cliente_id: str, req: ClienteCreateRequest):
 
     apodo_limpio = (req.apodo or "").strip() or None
     ref_limpia = (req.referencia or "").strip() or None
-    tel_limpio = (req.telefono or "").strip() or None
+    tel_limpio = "".join(ch for ch in (req.telefono or "") if ch.isdigit()) or None
 
     with get_db() as conn:
         with conn.cursor() as cur:
