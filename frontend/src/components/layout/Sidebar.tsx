@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef, useEffect, useState } from 'react';
+import { PermisosUsuario } from '@/lib/api';
 
 export type ModuloId =
   | 'mesas'
@@ -20,12 +21,28 @@ export interface SidebarStats {
   alertas: number;
 }
 
+export interface UsuarioSidebar {
+  nombre: string;
+  rol: 'admin' | 'comun' | 'cajero' | 'mesero' | string;
+  genero?: 'M' | 'F';
+  permisos?: PermisosUsuario;
+}
+
 interface SidebarProps {
   moduloActivo: ModuloId;
   onCambiarModulo: (modulo: ModuloId) => void;
   stats: SidebarStats;
   onBloquearTerminal: () => void;
+  nombreClub?: string;
+  usuarioActivo?: UsuarioSidebar | null;
 }
+
+const ROL_LABEL: Record<string, string> = {
+  admin: 'Administrador · Turno Activo',
+  comun: 'Usuario Común · Turno Activo',
+  cajero: 'Usuario Común · Turno Activo',
+  mesero: 'Usuario Común · Turno Activo',
+};
 
 interface MenuItemDef {
   id: ModuloId;
@@ -40,6 +57,8 @@ export default function Sidebar({
   onCambiarModulo,
   stats,
   onBloquearTerminal,
+  nombreClub,
+  usuarioActivo,
 }: SidebarProps) {
   const navRef = useRef<HTMLElement>(null);
   const activeBtnRef = useRef<HTMLButtonElement>(null);
@@ -181,7 +200,7 @@ export default function Sidebar({
       >
         <img
           src="/logo-tocano.jpg"
-          alt="El Encuentro Tocano"
+          alt={nombreClub || 'El Encuentro Tocano'}
           style={{
             width: '32px',
             height: '32px',
@@ -191,7 +210,7 @@ export default function Sidebar({
             flexShrink: 0,
           }}
         />
-        <span>El Encuentro Tocano</span>
+        <span>{nombreClub || 'El Encuentro Tocano'}</span>
       </h1>
 
       {/* Profile */}
@@ -205,26 +224,53 @@ export default function Sidebar({
           marginBottom: '16px',
         }}
       >
-        <svg
-          className="avatar-billar"
-          viewBox="0 0 64 64"
-          aria-hidden="true"
-          style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '50%',
-            boxShadow: '0 0 0 3px var(--ring), 0 6px 14px var(--shadow-out)',
-            display: 'block',
-          }}
-        >
-          <circle cx="32" cy="32" r="32" fill="#AAC7D5" />
-          <circle cx="32" cy="25" r="10" fill="#F1D5BF" />
-          <path
-            d="M21 24c0-8 6-12 12-11 6 0 10 4 10 11-3-4-8-6-14-5-4 1-6 3-8 5z"
-            fill="#28353E"
-          />
-          <path d="M10 58c2-12 11-18 22-18s20 6 22 18z" fill="#45576D" />
-        </svg>
+        {usuarioActivo?.genero === 'F' ? (
+          <svg
+            className="avatar-billar"
+            viewBox="0 0 64 64"
+            aria-hidden="true"
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '50%',
+              boxShadow: '0 0 0 3px var(--ring), 0 6px 14px var(--shadow-out)',
+              display: 'block',
+            }}
+          >
+            <circle cx="32" cy="32" r="32" fill="#E9D5FF" />
+            <path
+              d="M17 38c0-15 6-25 15-25s15 10 15 25c-2-2-4-3-6-3-2 0-3-7-9-7s-7 7-9 7c-2 0-4 1-6 3z"
+              fill="#28353E"
+            />
+            <circle cx="32" cy="26" r="9.5" fill="#F1D5BF" />
+            <path
+              d="M22 24c1-6 5-9 10-9s9 3 10 9c-3-3-6-4-10-4s-7 1-10 4z"
+              fill="#28353E"
+            />
+            <path d="M12 58c2-11 10-17 20-17s18 6 20 17z" fill="#184A35" />
+          </svg>
+        ) : (
+          <svg
+            className="avatar-billar"
+            viewBox="0 0 64 64"
+            aria-hidden="true"
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '50%',
+              boxShadow: '0 0 0 3px var(--ring), 0 6px 14px var(--shadow-out)',
+              display: 'block',
+            }}
+          >
+            <circle cx="32" cy="32" r="32" fill="#AAC7D5" />
+            <circle cx="32" cy="25" r="10" fill="#F1D5BF" />
+            <path
+              d="M21 24c0-8 6-12 12-11 6 0 10 4 10 11-3-4-8-6-14-5-4 1-6 3-8 5z"
+              fill="#28353E"
+            />
+            <path d="M10 58c2-12 11-18 22-18s20 6 22 18z" fill="#45576D" />
+          </svg>
+        )}
         <b
           style={{
             fontSize: '17px',
@@ -234,7 +280,7 @@ export default function Sidebar({
             color: 'var(--text)',
           }}
         >
-          Carlos M.
+          {usuarioActivo?.nombre || 'Andrés Ardila'}
         </b>
         <span
           style={{
@@ -243,7 +289,7 @@ export default function Sidebar({
             fontWeight: 500,
           }}
         >
-          Cajero · Turno de la tarde
+          {usuarioActivo?.rol ? ROL_LABEL[usuarioActivo.rol] || usuarioActivo.rol : 'Administrador · Turno Activo'}
         </span>
       </div>
 
@@ -279,7 +325,14 @@ export default function Sidebar({
         )}
 
         {menuItems
-          .filter((item) => item.id !== 'reportes' && item.id !== 'configuracion')
+          .filter(
+            (item) =>
+              item.id !== 'reportes' &&
+              item.id !== 'configuracion' &&
+              (usuarioActivo?.rol === 'admin' ||
+                !usuarioActivo?.permisos ||
+                usuarioActivo.permisos.modulos[item.id] !== false)
+          )
           .map((item) => {
           const isActive = moduloActivo === item.id;
           return (
@@ -354,7 +407,15 @@ export default function Sidebar({
 
       {/* Empuje hacia abajo + Reportes y Ajustes encima de Cerrar Sesión */}
       <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px', paddingTop: '10px', borderTop: '1px solid rgba(119, 139, 150, 0.18)' }}>
-        {menuItems.filter((item) => item.id === 'reportes' || item.id === 'configuracion').map((item) => {
+        {menuItems
+          .filter(
+            (item) =>
+              (item.id === 'reportes' || item.id === 'configuracion') &&
+              (usuarioActivo?.rol === 'admin' ||
+                !usuarioActivo?.permisos ||
+                usuarioActivo.permisos.modulos[item.id] !== false)
+          )
+          .map((item) => {
           const isActive = moduloActivo === item.id;
           return (
             <button

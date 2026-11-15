@@ -60,7 +60,6 @@ def _asegurar_configuracion_mesas(cur):
             ON CONFLICT (numero) DO UPDATE SET
                 nombre = EXCLUDED.nombre,
                 tipo = EXCLUDED.tipo,
-                tarifa_por_hora = EXCLUDED.tarifa_por_hora,
                 orden_visual = EXCLUDED.orden_visual
         """, (numero, nombre, tipo, tarifa, orden))
 

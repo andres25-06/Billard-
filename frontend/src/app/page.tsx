@@ -29,6 +29,8 @@ import {
   fetchSidebarStats,
   fetchTurnoActivo,
   abrirTurnoCaja,
+  fetchConfiguracion,
+  UsuarioPersonal,
 } from '@/lib/api';
 
 export interface ItemPedidoCanasta {
@@ -61,9 +63,74 @@ export default function PCControlPage() {
   const [canasta, setCanasta] = useState<{ [itemKey: string]: ItemPedidoCanasta }>({});
 
   // Modal PIN y cierre de sesión por entrega de cuentas (Arqueo)
+  const [verificandoSesion, setVerificandoSesion] = useState<boolean>(true);
   const [modalPinAbierto, setModalPinAbierto] = useState<boolean>(false);
   const [modoPin, setModoPin] = useState<'bloqueo' | 'arqueo_entregado'>('bloqueo');
   const [ticketArqueoReciente, setTicketArqueoReciente] = useState<TicketCierreResumen | null>(null);
+
+  // Configuración del club y usuario activo en el menú lateral
+  const [nombreClub, setNombreClub] = useState<string>('El Encuentro Tocano');
+  const [usuarioActivo, setUsuarioActivo] = useState<UsuarioPersonal | null>(null);
+
+  const bloquearTerminal = useCallback(() => {
+    try {
+      sessionStorage.setItem('billard_sesion_bloqueada', '1');
+    } catch {
+      // ignorar
+    }
+    setModalPinAbierto(true);
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('billard_sesion_bloqueada') === '1') {
+        setModalPinAbierto(true);
+      }
+    } catch {
+      // ignorar
+    } finally {
+      setVerificandoSesion(false);
+    }
+
+    fetchConfiguracion()
+      .then((res) => {
+        if (res.configuracion?.nombre_club) {
+          setNombreClub(res.configuracion.nombre_club);
+        }
+        const activos = (res.usuarios || []).filter((u) => u.activo);
+        if (activos.length > 0) {
+          let guardadoId: string | null = null;
+          try {
+            guardadoId = sessionStorage.getItem('billard_usuario_activo_id');
+          } catch {
+            // ignorar
+          }
+          setUsuarioActivo((prev) => {
+            const targetId = prev?.id || guardadoId;
+            if (targetId) {
+              const actualizado = activos.find((u) => u.id === targetId);
+              if (actualizado) return actualizado;
+            }
+            return activos[0];
+          });
+        }
+      })
+      .catch(() => {
+        // Silencioso si el backend aún está iniciando
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!usuarioActivo || usuarioActivo.rol === 'admin' || !usuarioActivo.permisos) return;
+    const modulos = usuarioActivo.permisos.modulos;
+    if (modulos[moduloActivo] === false) {
+      const orden: ModuloId[] = ['mesas', 'pedidos', 'jugadores', 'inventario', 'caja', 'torneos', 'reportes', 'configuracion'];
+      const primeroPermitido = orden.find((m) => modulos[m] !== false);
+      if (primeroPermitido) {
+        setModuloActivo(primeroPermitido);
+      }
+    }
+  }, [usuarioActivo, moduloActivo]);
 
   // Modal de notificación elegante (reemplaza alert nativo)
   const [modalNotificacion, setModalNotificacion] = useState<{ titulo: string; mensaje: string } | null>(null);
@@ -337,6 +404,10 @@ export default function PCControlPage() {
     }
   };
 
+  if (verificandoSesion) {
+    return <div className="w-screen h-screen bg-[#F8FAFC]" />;
+  }
+
   return (
     <div className="w-screen h-screen m-0 p-0 flex flex-row overflow-hidden bg-transparent">
       {/* 1. Menú lateral izquierdo con el diseño exacto de Billar Club */}
@@ -344,7 +415,9 @@ export default function PCControlPage() {
         moduloActivo={moduloActivo}
         onCambiarModulo={setModuloActivo}
         stats={stats}
-        onBloquearTerminal={() => setModalPinAbierto(true)}
+        onBloquearTerminal={bloquearTerminal}
+        nombreClub={nombreClub}
+        usuarioActivo={usuarioActivo}
       />
 
       {/* 2. Área Principal de Contenido */}
@@ -364,7 +437,7 @@ export default function PCControlPage() {
             setMesaPedidoSeleccionada('');
             setDrawerPedidos(true);
           }}
-          onBloquearTerminal={() => setModalPinAbierto(true)}
+          onBloquearTerminal={bloquearTerminal}
           cajaAbierta={stats.caja_abierta}
         />
 
@@ -405,7 +478,22 @@ export default function PCControlPage() {
             <ViewReportes activo={moduloActivo === 'reportes'} />
           </div>
           <div className={moduloActivo === 'configuracion' ? 'block h-full' : 'hidden'}>
-            <ViewConfiguracion />
+            <ViewConfiguracion
+              activo={moduloActivo === 'configuracion'}
+              onConfiguracionActualizada={({ nombreClub: nuevoNombre, usuarios: listaUsuarios }) => {
+                if (nuevoNombre) setNombreClub(nuevoNombre);
+                if (listaUsuarios && listaUsuarios.length > 0) {
+                  setUsuarioActivo((prev) => {
+                    if (prev) {
+                      const actualizado = listaUsuarios.find((u) => u.id === prev.id);
+                      if (actualizado) return actualizado;
+                    }
+                    return listaUsuarios.find((u) => u.activo) || listaUsuarios[0];
+                  });
+                }
+                cargarDatos();
+              }}
+            />
           </div>
         </main>
       </div>
@@ -434,11 +522,20 @@ export default function PCControlPage() {
         abierto={modalPinAbierto}
         modo={modoPin}
         ticketCierre={ticketArqueoReciente}
-        onExito={() => {
+        onExito={(usuarioValidado) => {
+          if (usuarioValidado) {
+            setUsuarioActivo(usuarioValidado);
+            try {
+              sessionStorage.setItem('billard_usuario_activo_id', usuarioValidado.id);
+            } catch {
+              // ignorar
+            }
+          }
           setModalPinAbierto(false);
           setModoPin('bloqueo');
           setTicketArqueoReciente(null);
           try {
+            sessionStorage.removeItem('billard_sesion_bloqueada');
             sessionStorage.removeItem('billard_arqueo_entregado');
           } catch {
             // ignorar

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Lock, Delete, Printer, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { validarPinUsuario, UsuarioPersonal } from '@/lib/api';
 
 export interface TicketCierreResumen {
   id: string;
@@ -23,7 +24,7 @@ export interface TicketCierreResumen {
 interface ModalPINProps {
   abierto: boolean;
   onCerrar?: () => void;
-  onExito: () => void;
+  onExito: (usuario?: UsuarioPersonal) => void;
   modo?: 'bloqueo' | 'arqueo_entregado';
   ticketCierre?: TicketCierreResumen | null;
 }
@@ -34,8 +35,17 @@ export default function ModalPIN({
   modo = 'bloqueo',
   ticketCierre = null,
 }: ModalPINProps) {
+  const MAX_INTENTOS = 5;
+  const [tipoLogin, setTipoLogin] = useState<'comun' | 'admin'>('comun');
   const [pin, setPin] = useState<string>('');
   const [error, setError] = useState<boolean>(false);
+  const [intentosFallidos, setIntentosFallidos] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0;
+    const guardado = Number(localStorage.getItem('billard_pin_intentos') || '0');
+    return Number.isFinite(guardado) ? guardado : 0;
+  });
+
+  const bloqueadoPorIntentos = tipoLogin === 'comun' && intentosFallidos >= MAX_INTENTOS;
 
   const formatearCOP = (val: number) => {
     return '$' + Math.round(val).toLocaleString('es-CO');
@@ -43,31 +53,50 @@ export default function ModalPIN({
 
   const handleNumero = useCallback(
     (num: string) => {
+      if (bloqueadoPorIntentos) return;
       setPin((prev) => {
         if (prev.length >= 4) return prev;
         const nuevoPin = prev + num;
         setError(false);
         if (nuevoPin.length === 4) {
-          if (nuevoPin === '1234') {
-            setTimeout(() => {
+          validarPinUsuario(nuevoPin, tipoLogin)
+            .then((res) => {
               setPin('');
-              onExito();
-            }, 150);
-          } else {
-            setError(true);
-            setTimeout(() => setPin(''), 500);
-          }
+              setIntentosFallidos(0);
+              try {
+                localStorage.removeItem('billard_pin_intentos');
+              } catch {
+                // ignorar
+              }
+              onExito(res.usuario);
+            })
+            .catch(() => {
+              setError(true);
+              if (tipoLogin === 'comun') {
+                setIntentosFallidos((prevInt) => {
+                  const siguiente = prevInt + 1;
+                  try {
+                    localStorage.setItem('billard_pin_intentos', String(siguiente));
+                  } catch {
+                    // ignorar
+                  }
+                  return siguiente;
+                });
+              }
+              setTimeout(() => setPin(''), 500);
+            });
         }
         return nuevoPin;
       });
     },
-    [onExito]
+    [onExito, bloqueadoPorIntentos, tipoLogin]
   );
 
   const handleBorrar = useCallback(() => {
+    if (bloqueadoPorIntentos) return;
     setPin((prev) => prev.slice(0, -1));
     setError(false);
-  }, []);
+  }, [bloqueadoPorIntentos]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -93,13 +122,48 @@ export default function ModalPIN({
       className="overlay show"
       style={{
         zIndex: 90,
-        background: 'rgba(20, 28, 34, 0.86)',
-        backdropFilter: 'blur(10px)',
+        background: '#F8FAFC',
+        backdropFilter: 'none',
+        overflow: 'hidden',
       }}
     >
+      {/* Fondo blanco sólido con múltiples logos en diagonal cubriendo toda la pantalla */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: '-60%',
+          display: 'grid',
+          gridTemplateColumns: 'repeat(14, 110px)',
+          justifyContent: 'center',
+          alignContent: 'center',
+          gap: '44px',
+          transform: 'rotate(-28deg)',
+          pointerEvents: 'none',
+          opacity: 0.14,
+        }}
+      >
+        {Array.from({ length: 140 }).map((_, idx) => (
+          <img
+            key={idx}
+            src="/logo-tocano.jpg"
+            alt=""
+            style={{
+              width: '104px',
+              height: '104px',
+              borderRadius: '50%',
+              objectFit: 'cover',
+              filter: 'grayscale(10%)',
+            }}
+          />
+        ))}
+      </div>
+
       <div
         className="modal"
         style={{
+          position: 'relative',
+          zIndex: 2,
           width: ticketCierre ? 'min(820px, 95vw)' : 'min(420px, 95vw)',
         }}
       >
@@ -196,6 +260,54 @@ export default function ModalPIN({
               </div>
             )}
 
+            {/* Selector de tipo de acceso: Usuario Común o Administrador */}
+            <div
+              style={{
+                width: '100%',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '6px',
+                padding: '4px',
+                borderRadius: '12px',
+                background: '#F1F5F9',
+                border: '1px solid #CBD5E1',
+                marginBottom: '14px',
+              }}
+            >
+              {(
+                [
+                  { id: 'comun', label: 'Usuario Común' },
+                  { id: 'admin', label: 'Administrador' },
+                ] as const
+              ).map((op) => {
+                const activo = tipoLogin === op.id;
+                return (
+                  <button
+                    key={op.id}
+                    type="button"
+                    onClick={() => {
+                      setTipoLogin(op.id);
+                      setPin('');
+                      setError(false);
+                    }}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: '9px',
+                      fontSize: '11.5px',
+                      fontWeight: 800,
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: activo ? '#184A35' : 'transparent',
+                      color: activo ? '#ffffff' : '#475569',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    {op.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <span
               style={{
                 fontSize: '11px',
@@ -255,6 +367,7 @@ export default function ModalPIN({
                     <button
                       key={idx}
                       type="button"
+                      disabled={bloqueadoPorIntentos}
                       onClick={handleBorrar}
                       style={{
                         height: '52px',
@@ -265,7 +378,8 @@ export default function ModalPIN({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        cursor: 'pointer',
+                        cursor: bloqueadoPorIntentos ? 'not-allowed' : 'pointer',
+                        opacity: bloqueadoPorIntentos ? 0.45 : 1,
                       }}
                     >
                       <Delete className="w-5 h-5" />
@@ -276,6 +390,7 @@ export default function ModalPIN({
                   <button
                     key={idx}
                     type="button"
+                    disabled={bloqueadoPorIntentos}
                     onClick={() => handleNumero(val)}
                     style={{
                       height: '52px',
@@ -289,7 +404,8 @@ export default function ModalPIN({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      cursor: 'pointer',
+                      cursor: bloqueadoPorIntentos ? 'not-allowed' : 'pointer',
+                      opacity: bloqueadoPorIntentos ? 0.45 : 1,
                       boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
                     }}
                   >
@@ -299,7 +415,23 @@ export default function ModalPIN({
               })}
             </div>
 
-            {error && (
+            {bloqueadoPorIntentos ? (
+              <div
+                style={{
+                  marginTop: '14px',
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  background: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#B91C1C',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  lineHeight: 1.45,
+                }}
+              >
+                Límite de 5 intentos fallidos alcanzado. Debes comunicarte con el administrador para el cambio de contraseña.
+              </div>
+            ) : error ? (
               <p
                 style={{
                   fontSize: '12px',
@@ -308,9 +440,11 @@ export default function ModalPIN({
                   fontWeight: 800,
                 }}
               >
-                PIN incorrecto. Intenta nuevamente.
+                {tipoLogin === 'admin'
+                  ? 'PIN de administrador incorrecto. Intenta nuevamente.'
+                  : `PIN incorrecto. Te quedan ${MAX_INTENTOS - intentosFallidos} intento(s).`}
               </p>
-            )}
+            ) : null}
           </div>
 
           {/* Columna Comprobante de Cierre (Solo cuando se acaba de entregar arqueo) */}

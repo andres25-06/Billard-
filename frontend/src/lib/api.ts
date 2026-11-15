@@ -525,4 +525,227 @@ export async function fetchTodosCierresCaja() {
   return res.json();
 }
 
+export interface ConfiguracionClub {
+  tarifa_tres_bandas: number;
+  tarifa_pool: number;
+  fraccion_minima: number;
+  minutos_gracia: number;
+  nombre_club: string;
+  nit_club: string;
+  direccion_club: string;
+  mensaje_ticket: string;
+}
+
+export interface PermisosUsuario {
+  acciones: {
+    crear: boolean;
+    editar: boolean;
+    eliminar: boolean;
+  };
+  modulos: {
+    mesas: boolean;
+    pedidos: boolean;
+    jugadores: boolean;
+    inventario: boolean;
+    caja: boolean;
+    torneos: boolean;
+    reportes: boolean;
+    configuracion: boolean;
+  };
+}
+
+export interface UsuarioPersonal {
+  id: string;
+  nombre: string;
+  email?: string | null;
+  pin_acceso: string;
+  rol: 'admin' | 'comun' | 'cajero' | 'mesero';
+  genero?: 'M' | 'F';
+  permisos?: PermisosUsuario;
+  activo: boolean;
+  creado_el?: string;
+}
+
+export interface ConfiguracionResponse {
+  configuracion: ConfiguracionClub;
+  usuarios: UsuarioPersonal[];
+}
+
+export async function fetchConfiguracion(): Promise<ConfiguracionResponse> {
+  const res = await fetch(`${API_BASE}/configuracion`, { cache: 'no-store' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al cargar configuración");
+  }
+  return res.json();
+}
+
+export async function actualizarConfiguracion(data: ConfiguracionClub) {
+  const res = await fetch(`${API_BASE}/configuracion`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al guardar configuración");
+  }
+  return res.json();
+}
+
+export async function crearUsuarioPersonal(data: {
+  nombre: string;
+  rol: 'admin' | 'comun';
+  pin_acceso: string;
+  genero?: 'M' | 'F';
+  permisos?: PermisosUsuario;
+  email?: string;
+}) {
+  const res = await fetch(`${API_BASE}/configuracion/usuarios`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al crear usuario");
+  }
+  return res.json();
+}
+
+export async function actualizarUsuarioPersonal(
+  usuarioId: string,
+  data: {
+    nombre?: string;
+    rol?: 'admin' | 'comun';
+    pin_acceso?: string;
+    genero?: 'M' | 'F';
+    permisos?: PermisosUsuario;
+    activo?: boolean;
+  }
+) {
+  const res = await fetch(`${API_BASE}/configuracion/usuarios/${usuarioId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al actualizar usuario");
+  }
+  return res.json();
+}
+
+export async function eliminarUsuarioPersonal(usuarioId: string) {
+  const res = await fetch(`${API_BASE}/configuracion/usuarios/${usuarioId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al eliminar usuario");
+  }
+  return res.json();
+}
+
+export async function validarPinUsuario(
+  pin: string,
+  tipo_rol?: 'admin' | 'comun'
+): Promise<{ ok: boolean; usuario: UsuarioPersonal }> {
+  const res = await fetch(`${API_BASE}/configuracion/validar-pin`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin, tipo_rol }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "PIN incorrecto");
+  }
+  return res.json();
+}
+
+export interface BackupConfig {
+  habilitado: boolean;
+  frecuencia: 'diario' | 'semanal' | 'mensual' | 'quincenal';
+  hora_ejecucion: string;
+  dia_semana: number;
+  dia_mes_1: number;
+  dia_mes_2: number;
+  actualizado_el?: string;
+}
+
+export interface BackupResumenTabla {
+  label: string;
+  cantidad: number;
+}
+
+export interface BackupItem {
+  id: string;
+  tipo: 'manual' | 'automatico';
+  creado_el: string;
+  creado_por: string;
+  tamano_kb: number;
+  resumen_tablas: {
+    total_registros: number;
+    tablas: Record<string, BackupResumenTabla>;
+  };
+}
+
+export interface BackupsEstadoResponse {
+  config: BackupConfig;
+  ultima_copia: BackupItem | null;
+  historial: BackupItem[];
+}
+
+export interface BackupDetalleResponse extends BackupItem {
+  contenido: Record<string, Array<Record<string, any>>>;
+}
+
+export async function fetchEstadoBackups(): Promise<BackupsEstadoResponse> {
+  const res = await fetch(`${API_BASE}/backups`, { cache: 'no-store' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al cargar copias de seguridad");
+  }
+  return res.json();
+}
+
+export async function actualizarConfigBackups(data: BackupConfig) {
+  const res = await fetch(`${API_BASE}/backups/config`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al guardar programación de backups");
+  }
+  return res.json();
+}
+
+export async function ejecutarBackupManual(creado_por?: string): Promise<{ ok: boolean; copia: BackupItem }> {
+  const res = await fetch(`${API_BASE}/backups/ejecutar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tipo: "manual", creado_por: creado_por || "Administrador" }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al generar copia de seguridad");
+  }
+  return res.json();
+}
+
+export async function fetchDetalleBackup(backupId: string): Promise<BackupDetalleResponse> {
+  const res = await fetch(`${API_BASE}/backups/${backupId}/detalle`, { cache: 'no-store' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al cargar contenido de la copia");
+  }
+  return res.json();
+}
+
+export function getDescargarBackupUrl(backupId: string): string {
+  return `${API_BASE}/backups/${backupId}/descargar`;
+}
+
 

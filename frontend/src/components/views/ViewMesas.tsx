@@ -381,11 +381,29 @@ export default function ViewMesas({
         <div className="flex items-center gap-3 text-xs font-semibold text-[var(--navy)]">
           <div className="flex items-center gap-1.5">
             <Tag className="w-3 h-3 text-[var(--label)]" />
-            <span>Pool: <b>$14.000/h</b></span>
+            <span>
+              Pool:{' '}
+              <b>
+                $
+                {Math.round(
+                  mesas.find((m) => m.tipo === 'pool')?.tarifa_por_hora ?? 14000
+                ).toLocaleString('es-CO')}
+                /h
+              </b>
+            </span>
           </div>
           <span>•</span>
           <div className="flex items-center gap-1.5">
-            <span>Tres Bandas: <b>$18.000/h</b></span>
+            <span>
+              Tres Bandas:{' '}
+              <b>
+                $
+                {Math.round(
+                  mesas.find((m) => m.tipo === 'tres_bandas')?.tarifa_por_hora ?? 18000
+                ).toLocaleString('es-CO')}
+                /h
+              </b>
+            </span>
           </div>
         </div>
       </div>

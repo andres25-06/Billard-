@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +11,8 @@ from app.api.alertas import router as alertas_router
 from app.api.clientes import router as clientes_router
 from app.api.metodos_pago import router as metodos_pago_router
 from app.api.reportes import router as reportes_router
+from app.api.configuracion import router as configuracion_router
+from app.api.backups import router as backups_router, verificar_y_ejecutar_backup_automatico
 from app.core.database import get_db
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -37,6 +40,22 @@ app.include_router(alertas_router)
 app.include_router(clientes_router)
 app.include_router(metodos_pago_router)
 app.include_router(reportes_router)
+app.include_router(configuracion_router)
+app.include_router(backups_router)
+
+
+async def _loop_backups_automaticos():
+    while True:
+        try:
+            verificar_y_ejecutar_backup_automatico()
+        except Exception as exc:
+            logger.warning("Error verificando backup automático: %s", exc)
+        await asyncio.sleep(55)
+
+
+@app.on_event("startup")
+async def iniciar_tareas_programadas():
+    asyncio.create_task(_loop_backups_automaticos())
 
 @app.get("/")
 def root():
