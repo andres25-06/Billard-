@@ -25,6 +25,7 @@ class CerrarMesaRequest(BaseModel):
     descuento: Optional[float] = 0.0
     usuario_id: Optional[str] = None
     metodo_pago: str = "efectivo"
+    deportista: Optional[str] = None
 
 _MESAS_CONFIGURADAS = False
 
@@ -136,13 +137,27 @@ def listar_mesas():
                         nueva_mesa_cuenta = cur.fetchone()
                         jugadores = [nueva_mesa_cuenta] + list(jugadores)
 
-                    # Obtener detalle de productos pedidos en esta sesión para calcular consumo real por cuenta
-                    cur.execute("""
-                        SELECT dp.jugador_id, dp.nota, dp.subtotal
-                        FROM pedidos p
-                        JOIN detalle_pedidos dp ON dp.pedido_id = p.id
-                        WHERE p.sesion_id = %s AND p.estado != 'cancelado'
-                    """, (sesion["sesion_id"],))
+                    # Obtener detalle de productos pedidos en esta sesión (o pedidos pendientes en barra de los jugadores de la mesa)
+                    nombres_jugadores_reales = [
+                        j["nombre"].strip().lower()
+                        for j in jugadores
+                        if j["nombre"].strip().lower() != "mesa"
+                    ]
+                    if nombres_jugadores_reales:
+                        cur.execute("""
+                            SELECT dp.jugador_id, dp.nota, dp.subtotal, p.deportista
+                            FROM pedidos p
+                            JOIN detalle_pedidos dp ON dp.pedido_id = p.id
+                            WHERE p.estado = 'pendiente'
+                              AND (p.sesion_id = %s OR LOWER(COALESCE(p.deportista, '')) = ANY(%s))
+                        """, (sesion["sesion_id"], nombres_jugadores_reales))
+                    else:
+                        cur.execute("""
+                            SELECT dp.jugador_id, dp.nota, dp.subtotal, p.deportista
+                            FROM pedidos p
+                            JOIN detalle_pedidos dp ON dp.pedido_id = p.id
+                            WHERE p.sesion_id = %s AND p.estado = 'pendiente'
+                        """, (sesion["sesion_id"],))
                     detalles_sesion = cur.fetchall()
 
                     consumo_por_id = {str(j["id"]): 0.0 for j in jugadores}
@@ -158,12 +173,16 @@ def listar_mesas():
                             consumo_por_id[j_id] += sub
                         else:
                             nota_str = (d["nota"] or "").strip()
+                            dep_str = (d.get("deportista") or "").strip().lower()
                             asignado = False
                             if nota_str.lower().startswith("cuenta:"):
                                 nom_cuenta = nota_str.split(":", 1)[1].strip().lower()
                                 if nom_cuenta in mapa_nombre_a_id:
                                     consumo_por_id[mapa_nombre_a_id[nom_cuenta]] += sub
                                     asignado = True
+                            if not asignado and dep_str in mapa_nombre_a_id:
+                                consumo_por_id[mapa_nombre_a_id[dep_str]] += sub
+                                asignado = True
                             if not asignado and id_cuenta_mesa:
                                 consumo_por_id[id_cuenta_mesa] += sub
 
@@ -225,6 +244,16 @@ def abrir_mesa(mesa_id: str, req: AbrirMesaRequest):
                         VALUES (%s, 1)
                         ON CONFLICT (nombre) DO UPDATE SET visitas = clientes.visitas + 1
                     """, (nombre,))
+
+            # Si alguno de los jugadores de esta mesa ya tenía un pedido 'pendiente' en barra, vincularlo a esta mesa y sesión
+            jugadores_reales = [n.lower() for n in nombres_finales if n.lower() != "mesa"]
+            if jugadores_reales:
+                cur.execute("""
+                    UPDATE pedidos
+                    SET mesa_id = %s, sesion_id = %s
+                    WHERE estado = 'pendiente'
+                      AND LOWER(COALESCE(deportista, '')) = ANY(%s)
+                """, (mesa_id, sesion_id, jugadores_reales))
 
             # Actualizar estado de la mesa a 'en_juego' y encender luz
             cur.execute("""
@@ -329,7 +358,7 @@ def cerrar_mesa(mesa_id: str, req: CerrarMesaRequest):
                 SELECT COALESCE(SUM(dp.subtotal), 0) as total_pedidos
                 FROM pedidos p
                 JOIN detalle_pedidos dp ON dp.pedido_id = p.id
-                WHERE p.sesion_id = %s AND p.estado != 'cancelado'
+                WHERE p.sesion_id = %s AND p.estado = 'pendiente'
             """, (sesion_id,))
             prod_row = cur.fetchone()
             total_pedidos = float(prod_row["total_pedidos"] if prod_row else 0.0)
@@ -359,39 +388,71 @@ def cerrar_mesa(mesa_id: str, req: CerrarMesaRequest):
             mesa_numero = mesa_row["numero"] if mesa_row else 1
 
             # Registrar o actualizar el pedido de la sesión como pagado en la tabla pedidos
-            from app.api.pedidos import _asegurar_esquema_pedidos, obtener_o_crear_producto_tiempo
+            from app.api.pedidos import _asegurar_esquema_pedidos, obtener_o_crear_producto_tiempo, formatear_duracion
             _asegurar_esquema_pedidos(cur)
             prod_tiempo_id = obtener_o_crear_producto_tiempo(cur)
             metodo_label = "Efectivo" if (req.metodo_pago or "").lower() == "efectivo" else "Transferencia"
 
-            cur.execute("""
-                SELECT id FROM pedidos
-                WHERE sesion_id = %s AND estado = 'pendiente'
-                ORDER BY solicitado_el ASC
-            """, (sesion_id,))
+            # Determinar el titular elegido o el primer jugador real de la sesión
+            titular_req = (req.deportista or "").strip()
+            if titular_req and titular_req.lower() not in ("mesa", "mesa general", f"mesa {mesa_numero}"):
+                jugador_principal = titular_req
+            else:
+                cur.execute("""
+                    SELECT nombre FROM jugadores_sesion
+                    WHERE sesion_id = %s AND LOWER(TRIM(nombre)) != 'mesa'
+                    ORDER BY posicion ASC LIMIT 1
+                """, (sesion_id,))
+                jug_row = cur.fetchone()
+                jugador_principal = (
+                    jug_row["nombre"].strip()
+                    if (not titular_req and jug_row and jug_row.get("nombre"))
+                    else None
+                )
+
+            # Buscar pedidos pendientes de esta sesión O pedidos pendientes en barra del mismo jugador
+            if jugador_principal:
+                cur.execute("""
+                    SELECT id FROM pedidos
+                    WHERE estado = 'pendiente'
+                      AND (sesion_id = %s OR LOWER(COALESCE(deportista, '')) = LOWER(%s))
+                    ORDER BY solicitado_el ASC
+                """, (sesion_id, jugador_principal))
+            else:
+                cur.execute("""
+                    SELECT id FROM pedidos
+                    WHERE sesion_id = %s AND estado = 'pendiente'
+                    ORDER BY solicitado_el ASC
+                """, (sesion_id,))
             pedidos_sesion = cur.fetchall()
+
+            titular_final = jugador_principal or f"Mesa {mesa_numero}"
 
             if pedidos_sesion:
                 pedido_principal_id = pedidos_sesion[0]["id"]
                 for extra in pedidos_sesion[1:]:
                     cur.execute("UPDATE detalle_pedidos SET pedido_id = %s WHERE pedido_id = %s", (pedido_principal_id, extra["id"]))
                     cur.execute("DELETE FROM pedidos WHERE id = %s", (extra["id"],))
+                cur.execute("""
+                    UPDATE pedidos
+                    SET mesa_id = %s, sesion_id = %s, deportista = %s
+                    WHERE id = %s
+                """, (mesa_id, sesion_id, titular_final, pedido_principal_id))
             else:
                 cur.execute("SELECT COUNT(*) + 1 as seq FROM pedidos")
                 seq = cur.fetchone()["seq"]
                 codigo_pedido = f"MESA-{mesa_numero:02d}-{int(ahora.timestamp()) % 10000:04d}"
-                titular_mesa = f"Mesa {mesa_numero}"
                 cur.execute("""
                     INSERT INTO pedidos (codigo_pedido, sesion_id, mesa_id, origen, estado, total_pedido, nota, deportista, metodo_pago)
                     VALUES (%s, %s, %s, 'caja', 'pagado', 0.0, %s, %s, %s)
                     RETURNING id
-                """, (codigo_pedido, sesion_id, mesa_id, titular_mesa, titular_mesa, metodo_label))
+                """, (codigo_pedido, sesion_id, mesa_id, titular_final, titular_final, metodo_label))
                 pedido_principal_id = cur.fetchone()["id"]
 
             cur.execute("""
                 INSERT INTO detalle_pedidos (pedido_id, producto_id, cantidad, precio_unitario, subtotal, nota)
                 VALUES (%s, %s, 1, %s, %s, %s)
-            """, (pedido_principal_id, prod_tiempo_id, costo_tiempo, costo_tiempo, f"Tiempo de juego ({minutos} min)"))
+            """, (pedido_principal_id, prod_tiempo_id, costo_tiempo, costo_tiempo, f"Tiempo de juego ({formatear_duracion(minutos)})"))
 
             cur.execute("""
                 UPDATE pedidos

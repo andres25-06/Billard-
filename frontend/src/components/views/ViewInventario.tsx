@@ -258,7 +258,7 @@ export default function ViewInventario() {
   const cargarProductos = async () => {
     try {
       const data = await fetchProductos(undefined, true);
-      if (data?.productos && data.productos.length > 0) {
+      if (Array.isArray(data?.productos)) {
         setProductos(data.productos);
       }
     } catch {
@@ -270,6 +270,10 @@ export default function ViewInventario() {
 
   useEffect(() => {
     cargarProductos();
+    window.addEventListener('billard_chamo_pedidos_actualizados', cargarProductos);
+    return () => {
+      window.removeEventListener('billard_chamo_pedidos_actualizados', cargarProductos);
+    };
   }, []);
 
   // KPIs de inventario de bar

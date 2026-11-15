@@ -1,4 +1,4 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
 
 export async function fetchMesas() {
   const res = await fetch(`${API_BASE}/mesas`, { cache: 'no-store' });
@@ -19,7 +19,7 @@ export async function abrirMesa(mesaId: string, data: { modalidad_tiempo: string
   return res.json();
 }
 
-export async function cerrarMesa(mesaId: string, data: { descuento?: number; metodo_pago?: string }) {
+export async function cerrarMesa(mesaId: string, data: { descuento?: number; metodo_pago?: string; deportista?: string }) {
   const res = await fetch(`${API_BASE}/mesas/${mesaId}/cerrar`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -144,9 +144,9 @@ export default function PCControlPage() {
     }
   };
 
-  const handleCerrarMesa = async (mesaId: string, metodoPago: string) => {
+  const handleCerrarMesa = async (mesaId: string, metodoPago: string, deportista?: string) => {
     try {
-      await cerrarMesa(mesaId, { metodo_pago: metodoPago });
+      await cerrarMesa(mesaId, { metodo_pago: metodoPago, deportista });
       await cargarDatos();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
@@ -227,6 +227,24 @@ export default function PCControlPage() {
     });
   };
 
+  const handleCambiarTitularCanasta = (nuevaCuenta: string) => {
+    setCanasta((prev) => {
+      const nueva: { [itemKey: string]: ItemPedidoCanasta } = {};
+      for (const item of Object.values(prev)) {
+        const newKey = `${item.productoId}:::${nuevaCuenta}`;
+        if (nueva[newKey]) {
+          nueva[newKey].cantidad += item.cantidad;
+        } else {
+          nueva[newKey] = {
+            ...item,
+            cuenta: nuevaCuenta,
+          };
+        }
+      }
+      return nueva;
+    });
+  };
+
   const handleEnviarPedido = async () => {
     const items = Object.values(canasta).map((item) => ({
       producto_id: item.productoId,
@@ -300,9 +318,9 @@ export default function PCControlPage() {
           cajaAbierta={stats.caja_abierta}
         />
 
-        {/* Vista Activa Dinámica con scroll vertical habilitado */}
+        {/* Vista Activa Dinámica con scroll vertical habilitado (mantiene las vistas montadas para cambio instantáneo) */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 h-[calc(100vh-65px)]">
-          {moduloActivo === 'mesas' && (
+          <div className={moduloActivo === 'mesas' ? 'block h-full' : 'hidden'}>
             <ViewMesas
               mesas={mesas}
               onAbrirMesa={handleAbrirMesa}
@@ -312,15 +330,29 @@ export default function PCControlPage() {
                 setDrawerPedidos(true);
               }}
             />
-          )}
+          </div>
 
-          {moduloActivo === 'pedidos' && <ViewPedidos />}
-          {moduloActivo === 'jugadores' && <ViewJugadores />}
-          {moduloActivo === 'inventario' && <ViewInventario />}
-          {moduloActivo === 'caja' && <ViewCaja />}
-          {moduloActivo === 'torneos' && <ViewTorneos />}
-          {moduloActivo === 'reportes' && <ViewReportes />}
-          {moduloActivo === 'configuracion' && <ViewConfiguracion />}
+          <div className={moduloActivo === 'pedidos' ? 'block h-full' : 'hidden'}>
+            <ViewPedidos />
+          </div>
+          <div className={moduloActivo === 'jugadores' ? 'block h-full' : 'hidden'}>
+            <ViewJugadores />
+          </div>
+          <div className={moduloActivo === 'inventario' ? 'block h-full' : 'hidden'}>
+            <ViewInventario />
+          </div>
+          <div className={moduloActivo === 'caja' ? 'block h-full' : 'hidden'}>
+            <ViewCaja />
+          </div>
+          <div className={moduloActivo === 'torneos' ? 'block h-full' : 'hidden'}>
+            <ViewTorneos />
+          </div>
+          <div className={moduloActivo === 'reportes' ? 'block h-full' : 'hidden'}>
+            <ViewReportes />
+          </div>
+          <div className={moduloActivo === 'configuracion' ? 'block h-full' : 'hidden'}>
+            <ViewConfiguracion />
+          </div>
         </main>
       </div>
 
@@ -339,6 +371,7 @@ export default function PCControlPage() {
         onAgregarACanasta={handleAgregarACanasta}
         onQuitarDeCanasta={handleQuitarDeCanasta}
         onEliminarItemCanasta={handleEliminarItemCanasta}
+        onCambiarTitularCanasta={handleCambiarTitularCanasta}
         onEnviarPedido={handleEnviarPedido}
       />
 

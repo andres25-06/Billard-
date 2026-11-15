@@ -85,6 +85,7 @@ interface DrawerPedidosProps {
   onAgregarACanasta: (prodId: string, cuenta: string, jugadorId?: string) => void;
   onQuitarDeCanasta: (itemKey: string) => void;
   onEliminarItemCanasta: (itemKey: string) => void;
+  onCambiarTitularCanasta?: (nuevaCuenta: string) => void;
   onEnviarPedido: () => Promise<void>;
 }
 
@@ -102,6 +103,7 @@ export default function DrawerPedidos({
   onAgregarACanasta,
   onQuitarDeCanasta,
   onEliminarItemCanasta,
+  onCambiarTitularCanasta,
   onEnviarPedido,
 }: DrawerPedidosProps) {
   const [cuentaActiva, setCuentaActiva] = useState<string>('Mesa');
@@ -129,10 +131,30 @@ export default function DrawerPedidos({
   }, [abierto]);
 
   useEffect(() => {
-    fetchClientes()
-      .then((res) => setClientesBD(res.clientes || []))
-      .catch((err) => console.error(err));
+    const cargarClientes = () => {
+      fetchClientes()
+        .then((res) => setClientesBD(res.clientes || []))
+        .catch((err) => console.error(err));
+    };
+    cargarClientes();
+    window.addEventListener('billard_chamo_pedidos_actualizados', cargarClientes);
+    return () => {
+      window.removeEventListener('billard_chamo_pedidos_actualizados', cargarClientes);
+    };
   }, [abierto]);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const mesaObj = mesas.find((m) => m.id === mesaSeleccionada);
+    const primerJugadorMesa = mesaObj?.sesion?.jugadores?.find(
+      (j) => j.nombre.trim().toLowerCase() !== 'mesa'
+    )?.nombre;
+    if (mesaSeleccionada && primerJugadorMesa) {
+      setCuentaActiva(primerJugadorMesa);
+    } else {
+      setCuentaActiva('Mesa');
+    }
+  }, [abierto, mesaSeleccionada]);
 
   useEffect(() => {
     const handleClickAfuera = (e: MouseEvent) => {
@@ -192,6 +214,9 @@ export default function DrawerPedidos({
         if (res?.cliente) {
           setClientesBD((prev) => [res.cliente, ...prev]);
         }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
+        }
       } catch (e) {
         console.error(e);
       }
@@ -210,12 +235,18 @@ export default function DrawerPedidos({
     }
 
     setCuentaActiva(limpio);
+    onCambiarTitularCanasta?.(limpio);
     setDropdownClienteAbierto(false);
     setBusquedaCliente('');
   };
 
   const handleClicProducto = (prodId: string) => {
-    const cuentaDestino = mesaSeleccionada ? cuentaActiva : 'Barra';
+    const cuentaDestino =
+      cuentaActiva && cuentaActiva !== 'Mesa'
+        ? cuentaActiva
+        : mesaSeleccionada
+        ? 'Mesa'
+        : 'Barra';
     const jugadorObj = todasLasCuentasMesa.find(
       (c) => c.nombre.toLowerCase() === cuentaDestino.toLowerCase()
     );
@@ -370,7 +401,13 @@ export default function DrawerPedidos({
                 className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200/90 hover:border-slate-300 text-slate-800 text-xs font-extrabold shadow-2xs transition-all"
               >
                 <Users className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{cuentaActiva === 'Mesa' ? 'Mesa General' : cuentaActiva}</span>
+                <span>
+                  {cuentaActiva === 'Mesa'
+                    ? mesaSeleccionada
+                      ? 'Mesa General'
+                      : 'Cliente Barra'
+                    : cuentaActiva}
+                </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
 
@@ -398,13 +435,14 @@ export default function DrawerPedidos({
                       type="button"
                       onClick={() => {
                         setCuentaActiva('Mesa');
+                        onCambiarTitularCanasta?.(mesaSeleccionada ? 'Mesa' : 'Barra');
                         setDropdownClienteAbierto(false);
                       }}
                       className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left transition-all ${
                         cuentaActiva === 'Mesa' ? 'bg-[#28353E] text-white font-bold' : 'text-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      <span>Mesa General</span>
+                      <span>{mesaSeleccionada ? 'Mesa General' : 'Cliente Barra'}</span>
                       {cuentaActiva === 'Mesa' && <Check className="w-3.5 h-3.5" />}
                     </button>
 

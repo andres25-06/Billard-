@@ -23,6 +23,7 @@ interface TopbarProps {
 const MODULO_TITULOS: Record<ModuloId, { titulo: string; sub: string }> = {
   mesas: { titulo: 'Mapa de mesas', sub: 'Control de tiempos, luces y cuentas en tiempo real' },
   pedidos: { titulo: 'Ventas y pedidos', sub: 'Historial y registro de ventas del billar y bar' },
+  jugadores: { titulo: 'Directorio de jugadores', sub: 'Deportistas, niveles y registro del club' },
   inventario: { titulo: 'Inventario del bar', sub: 'Stock de licores, bebidas, snacks y alertas' },
   caja: { titulo: 'Caja y arqueo', sub: 'Turno activo, base en efectivo y cuadre de jornada' },
   torneos: { titulo: 'Torneos y campeonatos', sub: 'Fases clasificatorias y llaves de eliminación' },

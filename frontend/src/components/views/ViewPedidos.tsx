@@ -311,7 +311,7 @@ export default function ViewPedidos() {
 
   // Catálogo para tarjetas de selección en Pedido
   const [productosDisponibles, setProductosDisponibles] = useState<
-    Array<{ id: string; nombre: string; precio_venta: number; categoria?: string }>
+    Array<{ id: string; nombre: string; precio_venta: number; categoria?: string; stock_actual?: number }>
   >(PRODUCTOS_CATALOGO_DEMO);
 
   // Tarjeta seleccionada -> Abre el modal con 3 pestañas: Pedido (primera), Detalle, Cobrar
@@ -342,9 +342,10 @@ export default function ViewPedidos() {
     { codigo: 'transferencia', nombre: 'Transferencia', descripcion: 'Nequi / Banc.' },
   ]);
 
-  // Estado para anulación de venta liquidada con motivo obligatorio
+  // Estado para anulación de venta liquidada o cancelación de cuenta pendiente con motivo obligatorio
   const [mostrarModalAnulacion, setMostrarModalAnulacion] = useState<boolean>(false);
   const [motivoAnulacion, setMotivoAnulacion] = useState<string>('');
+  const [avisoValidacion, setAvisoValidacion] = useState<string | null>(null);
 
   useEffect(() => {
     fetchProductos()
@@ -371,30 +372,68 @@ export default function ViewPedidos() {
       fetchPedidos()
         .then((data) => {
           if (Array.isArray(data?.pedidos)) {
-            const mapeados: VentaRegistro[] = data.pedidos.map((p: any) => ({
-              id: p.id,
-              codigo_pedido: p.codigo_pedido || `PED-${String(p.id).slice(0, 6)}`,
-              mesa_numero: p.mesa_numero ?? undefined,
-              mesa_tipo: p.mesa_tipo ?? undefined,
-              deportista: p.deportista || p.cliente_nombre || 'Cliente Barra',
-              origen: p.mesa_numero ? 'Mapa de Mesas' : 'Barra Directa',
-              estado_cobro:
-                p.estado_cobro ||
-                (p.estado === 'pagado' ? 'pagado' : p.estado === 'anulado' ? 'anulado' : 'pendiente'),
-              metodo_pago: p.metodo_pago ?? undefined,
-              monto_recibido:
-                p.monto_recibido !== null && p.monto_recibido !== undefined
-                  ? Number(p.monto_recibido)
+            const mapeados: VentaRegistro[] = data.pedidos.map((p: any) => {
+              const fechaIso = p.solicitado_el || new Date().toISOString();
+              let horaFormateada = p.hora_registro;
+              if (!horaFormateada) {
+                try {
+                  horaFormateada = new Date(fechaIso).toLocaleTimeString('es-CO', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                  });
+                } catch {
+                  horaFormateada = 'Reciente';
+                }
+              }
+              const itemsFormateados = Array.isArray(p.items)
+                ? p.items.map((it: any) => {
+                    let nombreProd = String(it.producto_nombre || '');
+                    const matchMin = nombreProd.match(/Tiempo de juego \((\d+)\s*min\)/i);
+                    if (matchMin) {
+                      const totalMins = parseInt(matchMin[1], 10);
+                      const h = Math.floor(totalMins / 60);
+                      const m = totalMins % 60;
+                      if (h > 0) {
+                        const dur = m > 0 ? `${h} h ${m} min` : `${h} h`;
+                        nombreProd = `Tiempo de juego (${dur})`;
+                      }
+                    }
+                    return { ...it, producto_nombre: nombreProd };
+                  })
+                : [];
+
+              return {
+                id: p.id,
+                codigo_pedido: p.codigo_pedido || `PED-${String(p.id).slice(0, 6)}`,
+                mesa_numero: p.mesa_numero ?? undefined,
+                mesa_tipo: p.mesa_tipo
+                  ? String(p.mesa_tipo).toLowerCase().includes('banda')
+                    ? 'Tres Bandas'
+                    : String(p.mesa_tipo).toLowerCase().includes('pool')
+                    ? 'Pool'
+                    : String(p.mesa_tipo).replace('_', ' ')
                   : undefined,
-              cambio:
-                p.cambio !== null && p.cambio !== undefined ? Number(p.cambio) : undefined,
-              motivo_anulacion: p.motivo_anulacion ?? undefined,
-              total_pedido: Number(p.total_pedido || 0),
-              solicitado_el: p.solicitado_el || new Date().toISOString(),
-              hora_registro: p.hora_registro ?? undefined,
-              nota: p.nota ?? undefined,
-              items: Array.isArray(p.items) ? p.items : [],
-            }));
+                deportista: p.deportista || p.cliente_nombre || 'Cliente Barra',
+                origen: p.mesa_numero ? 'Mapa de Mesas' : 'Barra Directa',
+                estado_cobro:
+                  p.estado_cobro ||
+                  (p.estado === 'pagado' ? 'pagado' : p.estado === 'anulado' ? 'anulado' : 'pendiente'),
+                metodo_pago: p.metodo_pago ?? undefined,
+                monto_recibido:
+                  p.monto_recibido !== null && p.monto_recibido !== undefined
+                    ? Number(p.monto_recibido)
+                    : undefined,
+                cambio:
+                  p.cambio !== null && p.cambio !== undefined ? Number(p.cambio) : undefined,
+                motivo_anulacion: p.motivo_anulacion ?? undefined,
+                total_pedido: Number(p.total_pedido || 0),
+                solicitado_el: fechaIso,
+                hora_registro: horaFormateada,
+                nota: p.nota ?? undefined,
+                items: itemsFormateados,
+              };
+            });
             setVentas(mapeados);
           }
         })
@@ -501,7 +540,7 @@ export default function ViewPedidos() {
     setCategoriaActiva('Todos');
     setBusquedaProdModal('');
     setMetodoPagoSeleccionado(venta.metodo_pago || 'Efectivo');
-    setEfectivoRecibido(Number(venta.total_pedido));
+    setEfectivoRecibido(0);
     setItemsEdicion(
       venta.items.map((it) => ({
         producto_id: it.producto_id || it.id,
@@ -533,6 +572,7 @@ export default function ViewPedidos() {
     if (!ventaSeleccionada.id.startsWith('vta-')) {
       try {
         await eliminarPedido(ventaSeleccionada.id);
+        window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
       } catch {}
     }
 
@@ -547,7 +587,7 @@ export default function ViewPedidos() {
     setVentaSeleccionada(venta);
     setVistaModal('cobrar');
     setMetodoPagoSeleccionado(venta.metodo_pago || 'Efectivo');
-    setEfectivoRecibido(Number(venta.total_pedido));
+    setEfectivoRecibido(0);
     setItemsEdicion(
       venta.items.map((it) => ({
         producto_id: it.producto_id || it.id,
@@ -619,11 +659,11 @@ export default function ViewPedidos() {
   const handleGuardarPedido = async () => {
     if (!ventaSeleccionada) return;
     if (ventaSeleccionada.estado_cobro === 'pagado') {
-      alert('No se pueden modificar los productos de una cuenta ya liquidada.');
+      setAvisoValidacion('No se pueden modificar los productos de una cuenta ya liquidada.');
       return;
     }
     if (itemsEdicion.length === 0) {
-      alert('La cuenta debe tener al menos un producto.');
+      setAvisoValidacion('La cuenta debe tener al menos un producto para poder guardarse.');
       return;
     }
 
@@ -705,35 +745,11 @@ export default function ViewPedidos() {
     setVentaSeleccionada(null);
   };
 
-  // Eliminar/Cancelar pedido pendiente con motivo de auditoría (NO se borra)
-  const handleEliminarVenta = async () => {
+  // Abrir modal personalizado para eliminar/cancelar pedido pendiente con motivo de auditoría
+  const handleEliminarVenta = () => {
     if (!ventaSeleccionada) return;
-    const motivo = window.prompt(
-      `Ingresa el motivo para cancelar/eliminar el pedido ${ventaSeleccionada.codigo_pedido}:`,
-      'Pedido cancelado por el cliente'
-    );
-    if (motivo === null) return; // canceló prompt
-
-    const ahora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-    const ventaAnulada: VentaRegistro = {
-      ...ventaSeleccionada,
-      estado_cobro: 'anulado',
-      motivo_anulacion: motivo.trim() || 'Pedido cancelado por el operador',
-      anulado_el: ahora,
-      anulado_por: 'Cajero en turno',
-    };
-
-    setVentas((prev) =>
-      prev.map((v) => (v.id === ventaSeleccionada.id ? ventaAnulada : v))
-    );
-
-    if (!ventaSeleccionada.id.startsWith('vta-')) {
-      try {
-        await eliminarPedido(ventaSeleccionada.id);
-      } catch {}
-    }
-
-    setVentaSeleccionada(null);
+    setMotivoAnulacion('Pedido cancelado por el cliente');
+    setMostrarModalAnulacion(true);
   };
 
   const totalEditando = itemsEdicion.reduce(
@@ -1250,7 +1266,7 @@ export default function ViewPedidos() {
                     <button
                       type="button"
                       onClick={() => {
-                        setEfectivoRecibido(Number(ventaSeleccionada.total_pedido));
+                        setEfectivoRecibido(0);
                         setVistaModal('cobrar');
                       }}
                       className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl font-bold text-xs transition-all whitespace-nowrap ${
@@ -1272,48 +1288,8 @@ export default function ViewPedidos() {
               {(esVentaPagada || esVentaAnulada || vistaModal === 'detalle') && (
                 <>
                   <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
-                    {mostrarModalAnulacion ? (
-                      <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl space-y-3">
-                        <div className="flex items-center gap-2 text-rose-900 font-bold text-sm">
-                          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-                          <span>Anular Venta #{ventaSeleccionada.codigo_pedido} ({ventaSeleccionada.deportista})</span>
-                        </div>
-                        <p className="text-xs text-rose-800 leading-relaxed">
-                          Esta venta ya fue liquidada. Para cancelarla debes registrar obligatoriamente el motivo de anulación para auditoría interna:
-                        </p>
-                        <textarea
-                          value={motivoAnulacion}
-                          onChange={(e) => setMotivoAnulacion(e.target.value)}
-                          placeholder="Ej: Cobro duplicado por error en datáfono, cliente pidió devolución de bebidas no destapadas..."
-                          rows={3}
-                          className="w-full text-xs p-3 bg-white border border-rose-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500 text-slate-800 placeholder-slate-400"
-                          autoFocus
-                        />
-                        <div className="flex items-center justify-end gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMostrarModalAnulacion(false);
-                              setMotivoAnulacion('');
-                            }}
-                            className="px-3.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-white transition-colors"
-                          >
-                            Volver
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!motivoAnulacion.trim()}
-                            onClick={handleConfirmarAnulacion}
-                            className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Confirmar Anulación
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      /* CONTENEDOR TÉRMICO CON ESTILO FACTURA FÍSICA */
-                      <div className="bg-[#FAF9F5] border border-amber-900/15 rounded-2xl p-5 sm:p-6 shadow-sm relative overflow-hidden">
+                    {/* CONTENEDOR TÉRMICO CON ESTILO FACTURA FÍSICA */}
+                    <div className="bg-[#FAF9F5] border border-amber-900/15 rounded-2xl p-5 sm:p-6 shadow-sm relative overflow-hidden">
                         {/* Marca de agua si está anulada */}
                         {esVentaAnulada && (
                           <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-10">
@@ -1442,7 +1418,6 @@ export default function ViewPedidos() {
                           </p>
                         </div>
                       </div>
-                    )}
                   </div>
 
                   {/* FOOTER DETALLE */}
@@ -1476,7 +1451,10 @@ export default function ViewPedidos() {
                       <>
                         <button
                           type="button"
-                          onClick={() => setMostrarModalAnulacion(true)}
+                          onClick={() => {
+                            setMotivoAnulacion('');
+                            setMostrarModalAnulacion(true);
+                          }}
                           className="px-3.5 py-2 rounded-xl text-rose-600 border border-rose-200 bg-rose-50/60 hover:bg-rose-100/70 flex items-center gap-1.5 text-xs font-bold transition-colors"
                           title="Anular venta pagada con justificación obligatoria"
                         >
@@ -1525,7 +1503,7 @@ export default function ViewPedidos() {
                             type="button"
                             className="px-4 py-2 rounded-xl bg-[#184A35] hover:bg-[#123828] text-white text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
                             onClick={() => {
-                              setEfectivoRecibido(Number(ventaSeleccionada.total_pedido));
+                              setEfectivoRecibido(0);
                               setVistaModal('cobrar');
                             }}
                           >
@@ -1636,16 +1614,16 @@ export default function ViewPedidos() {
                           </div>
                         </div>
 
-                        {/* BILLETES RÁPIDOS */}
+                        {/* BILLETES RÁPIDOS (ACUMULABLES AL DAR CLIC VARIAS VECES) */}
                         <div className="flex items-center gap-2 flex-wrap pt-1">
                           {[10000, 20000, 50000, 100000].map((billete) => (
                             <button
                               key={billete}
                               type="button"
-                              onClick={() => setEfectivoRecibido(billete)}
+                              onClick={() => setEfectivoRecibido((prev) => (prev || 0) + billete)}
                               className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#184A35] text-xs font-mono font-bold text-slate-700 hover:text-[#184A35] transition-colors shadow-2xs"
                             >
-                              ${(billete / 1000).toFixed(0)}k COP
+                              +${(billete / 1000).toFixed(0)}k COP
                             </button>
                           ))}
                           <button
@@ -1655,6 +1633,16 @@ export default function ViewPedidos() {
                           >
                             Exacto
                           </button>
+                          {efectivoRecibido > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setEfectivoRecibido(0)}
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-bold text-rose-700 transition-colors"
+                              title="Limpiar monto recibido"
+                            >
+                              Limpiar
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1952,6 +1940,170 @@ export default function ViewPedidos() {
                 </>
               )}
             </div>
+
+            {/* MODAL FLOTANTE PERSONALIZADO: CANCELAR CUENTA / ANULAR VENTA */}
+            {mostrarModalAnulacion && (
+              <div
+                className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fadeIn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMostrarModalAnulacion(false);
+                  setMotivoAnulacion('');
+                }}
+              >
+                <div
+                  className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-[440px] overflow-hidden"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {/* Header oscuro elegante */}
+                  <div className="bg-[#28353E] px-6 py-4 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-400 flex items-center justify-center shrink-0">
+                        <Trash2 className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-white tracking-tight">
+                          {esVentaPagada ? 'Anular Venta Liquidada' : 'Cancelar / Eliminar Pedido'}
+                        </h4>
+                        <p className="text-[11px] font-mono text-slate-300 mt-0.5">
+                          {ventaSeleccionada.codigo_pedido} · {ventaSeleccionada.deportista}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMostrarModalAnulacion(false);
+                        setMotivoAnulacion('');
+                      }}
+                      className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Cuerpo del modal */}
+                  <div className="p-6 space-y-4">
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200/80 flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <p className="text-xs text-rose-900 font-medium leading-relaxed">
+                        {esVentaPagada
+                          ? 'Esta cuenta ya fue cobrada. Ingresa el motivo obligatorio para anularla y descontarla del arqueo de caja:'
+                          : `Ingresa el motivo para cancelar/eliminar el pedido ${ventaSeleccionada.codigo_pedido} por valor de $${Number(ventaSeleccionada.total_pedido).toLocaleString('es-CO')}:`}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1.5">
+                        Motivo de cancelación / auditoría
+                      </label>
+                      <input
+                        type="text"
+                        value={motivoAnulacion}
+                        onChange={(e) => setMotivoAnulacion(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && motivoAnulacion.trim()) {
+                            handleConfirmarAnulacion();
+                          }
+                        }}
+                        placeholder="Ej: Pedido cancelado por el cliente..."
+                        className="w-full px-3.5 py-2.5 text-xs font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500 focus:bg-white transition-all"
+                        autoFocus
+                      />
+
+                      {/* Chips rápidos de motivo */}
+                      <div className="flex flex-wrap gap-1.5 mt-2.5">
+                        {[
+                          'Pedido cancelado por el cliente',
+                          'Error de digitación en barra',
+                          'Cambio de producto',
+                        ].map((sugerencia) => (
+                          <button
+                            key={sugerencia}
+                            type="button"
+                            onClick={() => setMotivoAnulacion(sugerencia)}
+                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-all ${
+                              motivoAnulacion === sugerencia
+                                ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                : 'bg-slate-100 hover:bg-slate-200/80 text-slate-600 border-slate-200/80'
+                            }`}
+                          >
+                            {sugerencia}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Footer de acciones */}
+                  <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMostrarModalAnulacion(false);
+                        setMotivoAnulacion('');
+                      }}
+                      className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!motivoAnulacion.trim()}
+                      onClick={handleConfirmarAnulacion}
+                      className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all active:scale-95"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Confirmar Cancelación</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* MODAL DE AVISO DE VALIDACIÓN (SIN NATIVE ALERT) */}
+            {avisoValidacion && (
+              <div
+                className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fadeIn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAvisoValidacion(null);
+                }}
+              >
+                <div
+                  className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-[380px] overflow-hidden"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="bg-[#28353E] px-5 py-4 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <AlertTriangle className="w-5 h-5 text-amber-400" />
+                      <h4 className="text-sm font-black text-white">Aviso del Sistema</h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAvisoValidacion(null)}
+                      className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="p-5">
+                    <p className="text-xs text-slate-700 font-medium leading-relaxed">
+                      {avisoValidacion}
+                    </p>
+                  </div>
+                  <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setAvisoValidacion(null)}
+                      className="px-4 py-2 rounded-xl bg-[#184A35] hover:bg-[#123828] text-white text-xs font-bold transition-colors"
+                    >
+                      Entendido
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

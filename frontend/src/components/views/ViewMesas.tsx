@@ -62,7 +62,7 @@ export interface Mesa {
 interface ViewMesasProps {
   mesas: Mesa[];
   onAbrirMesa: (mesaId: string, data: any) => Promise<void>;
-  onCerrarMesa: (mesaId: string, metodoPago: string) => Promise<void>;
+  onCerrarMesa: (mesaId: string, metodoPago: string, deportista?: string) => Promise<void>;
   onAbrirPedidoMesa: (mesaId: string) => void;
 }
 
@@ -125,6 +125,9 @@ export default function ViewMesas({
       setNuevoClienteApodo('');
       setNuevoClienteTelefono('');
       setModalNuevoCliente(false);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
+      }
     } catch (e: any) {
       alert(e.message || 'Error al registrar cliente');
     } finally {
@@ -141,6 +144,9 @@ export default function ViewMesas({
         const res = await guardarCliente(limpio);
         if (res?.cliente) {
           setClientesBD((prev) => [res.cliente, ...prev]);
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
         }
       } catch (e) {
         console.error('Error registrando cliente:', e);
@@ -161,9 +167,16 @@ export default function ViewMesas({
   }, [mesas, mesaSeleccionadaId]);
 
   useEffect(() => {
-    fetchClientes()
-      .then((res) => setClientesBD(res.clientes || []))
-      .catch((err) => console.error('Error cargando clientes de BD:', err));
+    const cargarClientesBD = () => {
+      fetchClientes()
+        .then((res) => setClientesBD(res.clientes || []))
+        .catch((err) => console.error('Error cargando clientes de BD:', err));
+    };
+    cargarClientesBD();
+    window.addEventListener('billard_chamo_pedidos_actualizados', cargarClientesBD);
+    return () => {
+      window.removeEventListener('billard_chamo_pedidos_actualizados', cargarClientesBD);
+    };
   }, [modalAbrir]);
 
   const getInitials = (nombre: string) => {
@@ -175,9 +188,12 @@ export default function ViewMesas({
     return clean.slice(0, 2).toUpperCase();
   };
 
-  // Formulario cobro
+  // Formulario cobro / cierre de mesa
+  const [modoCierreMesa, setModoCierreMesa] = useState<'liquidar' | 'pasar_a_cuenta'>('liquidar');
   const [metodoPagoSeleccionado, setMetodoPagoSeleccionado] = useState<string>('efectivo');
   const [efectivoRecibido, setEfectivoRecibido] = useState<number>(0);
+  const [titularCobro, setTitularCobro] = useState<string>('');
+  const [busquedaTitularCobro, setBusquedaTitularCobro] = useState<string>('');
 
   // Cronómetro local
   const [segundosExtra, setSegundosExtra] = useState<number>(0);
@@ -207,6 +223,15 @@ export default function ViewMesas({
     const m = minutos % 60;
     const s = seg;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const formatearDuracionHumana = (minutos?: number) => {
+    const total = Math.max(0, Math.floor(Number(minutos || 0)));
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    if (h > 0 && m > 0) return `${h} h ${m} min`;
+    if (h > 0) return `${h} h`;
+    return `${m} min`;
   };
 
   const handleToggleLuz = async (mesaId: string) => {
@@ -240,12 +265,35 @@ export default function ViewMesas({
 
   const handleConfirmarCobro = async () => {
     if (!modalCobrar) return;
+    const mesaNumero = modalCobrar.numero;
+    const minutos = modalCobrar.sesion?.minutos_transcurridos || 0;
+    const costoTiempo = modalCobrar.sesion?.costo_tiempo || 0;
     const totalALiquidar = modalCobrar.sesion?.total_acumulado || 0;
+    const titularElegido = titularCobro.trim() || `Mesa ${mesaNumero}`;
+
+    if (modoCierreMesa === 'pasar_a_cuenta') {
+      try {
+        await cargarTiempoACuenta({
+          mesa_id: modalCobrar.id,
+          deportista: titularElegido,
+          minutos,
+          costo_tiempo: costoTiempo,
+        });
+        setModalCobrar(null);
+        setEfectivoRecibido(0);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
+        }
+      } catch (err: any) {
+        console.error(err);
+      }
+      return;
+    }
+
     if (metodoPagoSeleccionado === 'efectivo' && (efectivoRecibido || 0) < totalALiquidar) {
       return;
     }
-    const mesaNumero = modalCobrar.numero;
-    await onCerrarMesa(modalCobrar.id, metodoPagoSeleccionado);
+    await onCerrarMesa(modalCobrar.id, metodoPagoSeleccionado, titularElegido);
     setModalCobrar(null);
     setEfectivoRecibido(0);
     setModalPagoRealizado({ mesaNumero, total: totalALiquidar });
@@ -606,8 +654,15 @@ export default function ViewMesas({
 
                   <button
                     onClick={() => {
-                      setModalCobrar(mesaActiva);
+                      const primerJugadorMesa = mesaActiva.sesion?.jugadores?.find(
+                        (j) => j.nombre.trim().toLowerCase() !== 'mesa'
+                      )?.nombre;
+                      setTitularCobro(primerJugadorMesa || `Mesa ${mesaActiva.numero}`);
+                      setBusquedaTitularCobro('');
+                      setModoCierreMesa('liquidar');
                       setMetodoPagoSeleccionado('efectivo');
+                      setEfectivoRecibido(0);
+                      setModalCobrar(mesaActiva);
                     }}
                     style={{
                       flex: 1,
@@ -632,7 +687,10 @@ export default function ViewMesas({
 
                   <button
                     onClick={() => {
-                      setJugadorCuenta(clientesBD[0]?.nombre || '');
+                      const primerJugadorMesa = mesaActiva.sesion?.jugadores?.find(
+                        (j) => j.nombre.trim().toLowerCase() !== 'mesa'
+                      )?.nombre;
+                      setJugadorCuenta(primerJugadorMesa || clientesBD[0]?.nombre || '');
                       setModalNuevoTiempo(mesaActiva);
                     }}
                     style={{
@@ -1133,33 +1191,224 @@ export default function ViewMesas({
                 <div style={{ textAlign: 'right' }}>
                   <span style={{ fontSize: '10.5px', color: '#94A3B8' }}>Duración sesión</span>
                   <div style={{ fontFamily: 'JetBrains Mono', fontSize: '14px', fontWeight: 800, color: '#FFFFFF', marginTop: '1px' }}>
-                    {modalCobrar.sesion?.minutos_transcurridos} min
+                    {formatearDuracionHumana(modalCobrar.sesion?.minutos_transcurridos)}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Cuerpo del Drawer Lateral Ajustado sin desbordamientos */}
-            <div style={{ padding: '16px 22px', display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, overflow: 'hidden' }}>
-              
-              {/* Desglose compacto de la Cuenta */}
+            {/* Cuerpo del Drawer Lateral Ajustado */}
+            <div style={{ padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, overflowY: 'auto' }}>
+              {/* 1. MODO DE CIERRE: PAGAR AHORA vs PASAR A CUENTA ABIERTA */}
               <div>
-                <span style={{ fontSize: '11px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'block', marginBottom: '6px' }}>
-                  Desglose de la Cuenta
+                <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'block', marginBottom: '6px' }}>
+                  1. ¿Qué deseas hacer con esta mesa?
+                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setModoCierreMesa('liquidar')}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '14px',
+                      border: modoCierreMesa === 'liquidar' ? '2px solid #184A35' : '1px solid #CBD5E1',
+                      background: modoCierreMesa === 'liquidar' ? '#ECFDF5' : '#FFFFFF',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Pagar Ahora</span>
+                      {modoCierreMesa === 'liquidar' && <Check style={{ width: '14px', height: '14px', color: '#184A35' }} />}
+                    </div>
+                    <span style={{ fontSize: '10px', color: '#64748B', fontWeight: 600, display: 'block', marginTop: '2px' }}>
+                      Liquida e ingresa a caja
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setModoCierreMesa('pasar_a_cuenta')}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '14px',
+                      border: modoCierreMesa === 'pasar_a_cuenta' ? '2px solid #D97706' : '1px solid #CBD5E1',
+                      background: modoCierreMesa === 'pasar_a_cuenta' ? '#FFFBEB' : '#FFFFFF',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#92400E', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>Pasar a Cuenta</span>
+                      {modoCierreMesa === 'pasar_a_cuenta' && <Check style={{ width: '14px', height: '14px', color: '#D97706' }} />}
+                    </div>
+                    <span style={{ fontSize: '10px', color: '#B45309', fontWeight: 600, display: 'block', marginTop: '2px' }}>
+                      Sigue tomando / Paga luego
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. TITULAR DE LA CUENTA (MESA X o JUGADOR) */}
+              <div>
+                <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'block', marginBottom: '6px' }}>
+                  2. Asignar cuenta a (Mesa o Jugador):
                 </span>
 
-                <div style={{ background: '#F8FAFC', borderRadius: '14px', padding: '12px 14px', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#334155' }}>
+                {/* Chips rápidos: Mesa X + Jugadores de la sesión */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                  {(() => {
+                    const etiquetaMesa = `Mesa ${modalCobrar.numero}`;
+                    const nombresSesion = (modalCobrar.sesion?.jugadores || [])
+                      .map((j) => j.nombre.trim())
+                      .filter((n) => n && n.toLowerCase() !== 'mesa');
+                    const opcionesRapidas = Array.from(new Set([etiquetaMesa, ...nombresSesion]));
+
+                    return opcionesRapidas.map((op) => {
+                      const activo = titularCobro.toLowerCase() === op.toLowerCase();
+                      return (
+                        <button
+                          key={op}
+                          type="button"
+                          onClick={() => setTitularCobro(op)}
+                          style={{
+                            padding: '6px 11px',
+                            borderRadius: '9999px',
+                            border: activo ? '2px solid #28353E' : '1px solid #CBD5E1',
+                            background: activo ? '#28353E' : '#F8FAFC',
+                            color: activo ? '#FFFFFF' : '#334155',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {op === etiquetaMesa ? `Cuenta ${etiquetaMesa}` : op}
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+
+                {/* Buscador / Selector rápido de otro jugador del club */}
+                <input
+                  type="text"
+                  value={busquedaTitularCobro}
+                  onChange={(e) => setBusquedaTitularCobro(e.target.value)}
+                  placeholder="¿Otro jugador? Buscar o escribir nombre..."
+                  style={{
+                    width: '100%',
+                    padding: '7px 10px',
+                    borderRadius: '10px',
+                    border: '1px solid #CBD5E1',
+                    fontSize: '11.5px',
+                    background: '#F8FAFC',
+                    outline: 'none',
+                  }}
+                />
+                {busquedaTitularCobro.trim() && (
+                  <div
+                    style={{
+                      marginTop: '6px',
+                      maxHeight: '110px',
+                      overflowY: 'auto',
+                      background: '#FFFFFF',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '10px',
+                      padding: '4px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '3px',
+                    }}
+                  >
+                    {clientesBD
+                      .filter((c) =>
+                        c.nombre.toLowerCase().includes(busquedaTitularCobro.trim().toLowerCase())
+                      )
+                      .slice(0, 5)
+                      .map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setTitularCobro(c.nombre);
+                            setBusquedaTitularCobro('');
+                          }}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '8px',
+                            border: 'none',
+                            background:
+                              titularCobro.toLowerCase() === c.nombre.toLowerCase()
+                                ? '#ECFDF5'
+                                : 'transparent',
+                            textAlign: 'left',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            color: '#0F172A',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                          }}
+                        >
+                          <span>{c.nombre}</span>
+                          <span style={{ fontSize: '10px', color: '#64748B' }}>Seleccionar</span>
+                        </button>
+                      ))}
+                    {!clientesBD.some(
+                      (c) => c.nombre.toLowerCase() === busquedaTitularCobro.trim().toLowerCase()
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nuevo = busquedaTitularCobro.trim();
+                          if (!nuevo) return;
+                          try {
+                            await guardarCliente(nuevo);
+                            const res = await fetchClientes();
+                            setClientesBD(res.clientes || []);
+                            setTitularCobro(nuevo);
+                            setBusquedaTitularCobro('');
+                          } catch {}
+                        }}
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: '8px',
+                          border: '1px dashed #184A35',
+                          background: '#F0FDF4',
+                          color: '#184A35',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        + Registrar y asignar a "{busquedaTitularCobro.trim()}"
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Desglose compacto de la Cuenta */}
+              <div>
+                <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'block', marginBottom: '5px' }}>
+                  Desglose · Titular: <b style={{ color: '#184A35' }}>{titularCobro || `Mesa ${modalCobrar.numero}`}</b>
+                </span>
+
+                <div style={{ background: '#F8FAFC', borderRadius: '14px', padding: '10px 14px', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#334155' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <Clock style={{ width: '14px', height: '14px', color: '#64748B' }} />
-                      Tiempo ({modalCobrar.sesion?.minutos_transcurridos} min):
+                      Tiempo ({formatearDuracionHumana(modalCobrar.sesion?.minutos_transcurridos)}):
                     </span>
                     <b style={{ fontFamily: 'JetBrains Mono', color: '#0F172A' }}>
                       ${modalCobrar.sesion?.costo_tiempo.toLocaleString('es-CO')}
                     </b>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#334155' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#334155' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <Beer style={{ width: '14px', height: '14px', color: '#64748B' }} />
                       Consumo de bar y cafetería:
@@ -1171,130 +1420,171 @@ export default function ViewMesas({
                 </div>
               </div>
 
-              {/* Selector de Método de Pago */}
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'block', marginBottom: '8px' }}>
-                  Método de Pago
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
-                  {[
-                    { id: 'efectivo', label: 'Efectivo', icon: DollarSign, desc: 'Caja' },
-                    { id: 'transferencia', label: 'Transferencia', icon: Smartphone, desc: 'Nequi / Banc.' },
-                  ].map((m) => {
-                    const isSel = metodoPagoSeleccionado === m.id;
-                    const Icon = m.icon;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setMetodoPagoSeleccionado(m.id)}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '4px',
-                          padding: '10px 6px',
-                          borderRadius: '14px',
-                          border: isSel ? '2px solid #0F172A' : '1px solid #CBD5E1',
-                          background: isSel ? '#0F172A' : '#F8FAFC',
-                          color: isSel ? '#FFFFFF' : '#334155',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                          boxShadow: isSel ? '0 4px 12px rgba(15, 23, 42, 0.18)' : 'none',
-                        }}
-                      >
-                        <Icon style={{ width: '18px', height: '18px', color: isSel ? '#34D399' : '#64748B' }} />
-                        <span style={{ fontSize: '12px', fontWeight: 800 }}>{m.label}</span>
-                        <span style={{ fontSize: '9.5px', color: isSel ? '#94A3B8' : '#94A3B8' }}>{m.desc}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Cálculo de Efectivo y Cambio / Vueltas Compacto */}
-              {metodoPagoSeleccionado === 'efectivo' && (
+              {modoCierreMesa === 'pasar_a_cuenta' ? (
                 <div
                   style={{
-                    background: '#F8FAFC',
-                    borderRadius: '16px',
+                    background: '#FFFBEB',
+                    border: '1px solid #FDE68A',
+                    borderRadius: '14px',
                     padding: '12px 14px',
-                    border: '1px solid #E2E8F0',
+                    fontSize: '11.5px',
+                    color: '#92400E',
+                    lineHeight: 1.45,
+                    fontWeight: 600,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>
-                      Efectivo recibido:
-                    </span>
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                      {[10000, 20000, 50000].map((monto) => (
-                        <button
-                          key={monto}
-                          type="button"
-                          onClick={() => setEfectivoRecibido(monto)}
-                          style={{
-                            fontSize: '10.5px',
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            background: '#E2E8F0',
-                            border: 'none',
-                            color: '#1E293B',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          ${monto / 1000}k
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <div style={{ position: 'relative', flex: 1 }}>
-                      <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: 800, color: '#64748B', fontSize: '14px' }}>
-                        $
-                      </span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={efectivoRecibido ? efectivoRecibido.toLocaleString('es-CO') : ''}
-                        onChange={(e) => {
-                          const soloDigitos = e.target.value.replace(/\D/g, '');
-                          setEfectivoRecibido(soloDigitos ? Number(soloDigitos) : 0);
-                        }}
-                        placeholder={(modalCobrar.sesion?.total_acumulado || 0).toLocaleString('es-CO')}
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px 8px 24px',
-                          borderRadius: '10px',
-                          border: '1px solid #CBD5E1',
-                          background: '#FFFFFF',
-                          fontSize: '15px',
-                          fontFamily: 'JetBrains Mono',
-                          fontWeight: 700,
-                          color: '#0F172A',
-                          outline: 'none',
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ textAlign: 'right', minWidth: '100px' }}>
-                      <span style={{ fontSize: '10px', fontWeight: 700, color: '#64748B', display: 'block' }}>
-                        Cambio / Vueltas
-                      </span>
-                      <b
-                        style={{
-                          fontFamily: 'JetBrains Mono',
-                          fontSize: '16px',
-                          color: (efectivoRecibido || 0) >= (modalCobrar.sesion?.total_acumulado || 0) ? '#059669' : '#DC2626',
-                        }}
-                      >
-                        ${Math.max(0, (efectivoRecibido || 0) - (modalCobrar.sesion?.total_acumulado || 0)).toLocaleString('es-CO')}
-                      </b>
-                    </div>
-                  </div>
+                  La <b>Mesa {modalCobrar.numero}</b> quedará libre con la luz apagada, y el total de{' '}
+                  <b>${(modalCobrar.sesion?.total_acumulado || 0).toLocaleString('es-CO')}</b> pasará a{' '}
+                  <b>Ventas y Pedidos (Por Cobrar)</b> a nombre de{' '}
+                  <b>{titularCobro || `Mesa ${modalCobrar.numero}`}</b>. Si pide más productos en barra, se sumarán a esta misma cuenta.
                 </div>
+              ) : (
+                <>
+                  {/* Selector de Método de Pago */}
+                  <div>
+                    <label style={{ fontSize: '10.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'block', marginBottom: '6px' }}>
+                      3. Método de Pago
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+                      {[
+                        { id: 'efectivo', label: 'Efectivo', icon: DollarSign, desc: 'Caja' },
+                        { id: 'transferencia', label: 'Transferencia', icon: Smartphone, desc: 'Nequi / Banc.' },
+                      ].map((m) => {
+                        const isSel = metodoPagoSeleccionado === m.id;
+                        const Icon = m.icon;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setMetodoPagoSeleccionado(m.id)}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '3px',
+                              padding: '8px 6px',
+                              borderRadius: '14px',
+                              border: isSel ? '2px solid #0F172A' : '1px solid #CBD5E1',
+                              background: isSel ? '#0F172A' : '#F8FAFC',
+                              color: isSel ? '#FFFFFF' : '#334155',
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease',
+                            }}
+                          >
+                            <Icon style={{ width: '16px', height: '16px', color: isSel ? '#34D399' : '#64748B' }} />
+                            <span style={{ fontSize: '11.5px', fontWeight: 800 }}>{m.label}</span>
+                            <span style={{ fontSize: '9px', color: '#94A3B8' }}>{m.desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Cálculo de Efectivo y Cambio / Vueltas Compacto */}
+                  {metodoPagoSeleccionado === 'efectivo' && (
+                    <div
+                      style={{
+                        background: '#F8FAFC',
+                        borderRadius: '14px',
+                        padding: '10px 12px',
+                        border: '1px solid #E2E8F0',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>
+                          Efectivo recibido:
+                        </span>
+                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                          {[10000, 20000, 50000, 100000].map((monto) => (
+                            <button
+                              key={monto}
+                              type="button"
+                              onClick={() => setEfectivoRecibido((prev) => (prev || 0) + monto)}
+                              style={{
+                                fontSize: '10px',
+                                padding: '2px 6px',
+                                borderRadius: '6px',
+                                background: '#E2E8F0',
+                                border: 'none',
+                                color: '#1E293B',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                              title={`Sumar $${monto.toLocaleString('es-CO')}`}
+                            >
+                              +${monto / 1000}k
+                            </button>
+                          ))}
+                          {efectivoRecibido > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setEfectivoRecibido(0)}
+                              style={{
+                                fontSize: '10px',
+                                padding: '2px 6px',
+                                borderRadius: '6px',
+                                background: '#FEE2E2',
+                                border: 'none',
+                                color: '#B91C1C',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                              title="Reiniciar monto a $0"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <div style={{ position: 'relative', flex: 1 }}>
+                          <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: 800, color: '#64748B', fontSize: '14px' }}>
+                            $
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={efectivoRecibido ? efectivoRecibido.toLocaleString('es-CO') : ''}
+                            onChange={(e) => {
+                              const soloDigitos = e.target.value.replace(/\D/g, '');
+                              setEfectivoRecibido(soloDigitos ? Number(soloDigitos) : 0);
+                            }}
+                            placeholder={(modalCobrar.sesion?.total_acumulado || 0).toLocaleString('es-CO')}
+                            style={{
+                              width: '100%',
+                              padding: '7px 10px 7px 24px',
+                              borderRadius: '10px',
+                              border: '1px solid #CBD5E1',
+                              background: '#FFFFFF',
+                              fontSize: '14px',
+                              fontFamily: 'JetBrains Mono',
+                              fontWeight: 700,
+                              color: '#0F172A',
+                              outline: 'none',
+                            }}
+                          />
+                        </div>
+
+                        <div style={{ textAlign: 'right', minWidth: '95px' }}>
+                          <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#64748B', display: 'block' }}>
+                            Cambio / Vueltas
+                          </span>
+                          <b
+                            style={{
+                              fontFamily: 'JetBrains Mono',
+                              fontSize: '15px',
+                              color: (efectivoRecibido || 0) >= (modalCobrar.sesion?.total_acumulado || 0) ? '#059669' : '#DC2626',
+                            }}
+                          >
+                            ${Math.max(0, (efectivoRecibido || 0) - (modalCobrar.sesion?.total_acumulado || 0)).toLocaleString('es-CO')}
+                          </b>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1331,6 +1621,7 @@ export default function ViewMesas({
                 type="button"
                 onClick={handleConfirmarCobro}
                 disabled={
+                  modoCierreMesa === 'liquidar' &&
                   metodoPagoSeleccionado === 'efectivo' &&
                   (efectivoRecibido || 0) < (modalCobrar.sesion?.total_acumulado || 0)
                 }
@@ -1338,17 +1629,19 @@ export default function ViewMesas({
                   flex: 2,
                   padding: '12px',
                   borderRadius: '14px',
-                  background: '#184A35',
+                  background: modoCierreMesa === 'pasar_a_cuenta' ? '#D97706' : '#184A35',
                   color: '#FFFFFF',
                   fontWeight: 800,
                   fontSize: '13px',
                   border: 'none',
                   cursor:
+                    modoCierreMesa === 'liquidar' &&
                     metodoPagoSeleccionado === 'efectivo' &&
                     (efectivoRecibido || 0) < (modalCobrar.sesion?.total_acumulado || 0)
                       ? 'not-allowed'
                       : 'pointer',
                   opacity:
+                    modoCierreMesa === 'liquidar' &&
                     metodoPagoSeleccionado === 'efectivo' &&
                     (efectivoRecibido || 0) < (modalCobrar.sesion?.total_acumulado || 0)
                       ? 0.5
@@ -1357,11 +1650,18 @@ export default function ViewMesas({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '6px',
-                  boxShadow: '0 4px 14px rgba(24, 74, 53, 0.4)',
+                  boxShadow:
+                    modoCierreMesa === 'pasar_a_cuenta'
+                      ? '0 4px 14px rgba(217, 119, 6, 0.35)'
+                      : '0 4px 14px rgba(24, 74, 53, 0.4)',
                 }}
               >
                 <Check style={{ width: '16px', height: '16px', strokeWidth: 3 }} />
-                <span>Confirmar y Liquidar</span>
+                <span>
+                  {modoCierreMesa === 'pasar_a_cuenta'
+                    ? 'Cerrar Mesa y Pasar a Cuenta'
+                    : 'Confirmar y Liquidar'}
+                </span>
               </button>
             </div>
           </aside>
@@ -1490,7 +1790,7 @@ export default function ViewMesas({
             <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
               Se cargará{' '}
               <b>${(modalNuevoTiempo.sesion?.total_acumulado || 0).toLocaleString('es-CO')}</b> (
-              {modalNuevoTiempo.sesion?.minutos_transcurridos || 0} min) como cuenta por cobrar y se
+              {formatearDuracionHumana(modalNuevoTiempo.sesion?.minutos_transcurridos)}) como cuenta por cobrar y se
               iniciará un nuevo tiempo.
             </p>
 
@@ -1540,11 +1840,59 @@ export default function ViewMesas({
                         (c.apodo || '').toLowerCase().includes(q)
                     )
                   : clientesBD;
+                const etiquetaMesa = `Mesa ${modalNuevoTiempo.numero}`;
                 const existeExacto =
                   q && clientesBD.some((c) => c.nombre.toLowerCase() === q);
 
                 return (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => setJugadorCuenta(etiquetaMesa)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '9px 12px',
+                        borderRadius: '12px',
+                        border: jugadorCuenta === etiquetaMesa ? '2px solid #28353E' : '1px solid #E2E8F0',
+                        background: jugadorCuenta === etiquetaMesa ? '#EDF2F7' : '#F8FAFC',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div
+                          style={{
+                            width: '30px',
+                            height: '30px',
+                            borderRadius: '9999px',
+                            background: jugadorCuenta === etiquetaMesa ? '#28353E' : '#CBD5E1',
+                            color: '#FFFFFF',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '11px',
+                            fontWeight: 900,
+                            flexShrink: 0,
+                          }}
+                        >
+                          M{modalNuevoTiempo.numero}
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
+                            Cuenta General {etiquetaMesa}
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#64748B' }}>
+                            Asignar tiempo a la mesa sin jugador específico
+                          </div>
+                        </div>
+                      </div>
+                      {jugadorCuenta === etiquetaMesa && (
+                        <Check style={{ width: '16px', height: '16px', color: '#28353E' }} />
+                      )}
+                    </button>
+
                     {filtrados.map((c) => {
                       const seleccionado = jugadorCuenta === c.nombre;
                       return (

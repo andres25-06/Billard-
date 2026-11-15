@@ -5,6 +5,7 @@ import React, { useRef, useEffect, useState } from 'react';
 export type ModuloId =
   | 'mesas'
   | 'pedidos'
+  | 'jugadores'
   | 'inventario'
   | 'caja'
   | 'torneos'

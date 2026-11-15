@@ -34,6 +34,17 @@ def _asegurar_esquema_pedidos(cur):
     """)
 
 
+def formatear_duracion(minutos: int) -> str:
+    mins_total = max(0, int(minutos or 0))
+    horas = mins_total // 60
+    mins = mins_total % 60
+    if horas > 0 and mins > 0:
+        return f"{horas} h {mins} min"
+    if horas > 0:
+        return f"{horas} h"
+    return f"{mins} min"
+
+
 def obtener_o_crear_producto_tiempo(cur) -> str:
     cur.execute("""
         SELECT id FROM productos
@@ -210,6 +221,24 @@ def crear_pedido(req: CrearPedidoRequest):
             total_general = 0.0
 
             for titular, items_grupo in grupos.items():
+                # Si el titular no vino con mesa pero actualmente está jugando en una mesa activa, vincularlo automáticamente
+                mesa_id_efectiva = req.mesa_id
+                sesion_id_efectiva = sesion_id
+                if not mesa_id_efectiva and titular != "Cliente Barra":
+                    cur.execute("""
+                        SELECT s.id AS sesion_id, s.mesa_id
+                        FROM sesiones_mesa s
+                        JOIN jugadores_sesion js ON js.sesion_id = s.id
+                        WHERE s.estado IN ('activa', 'pausada')
+                          AND LOWER(TRIM(js.nombre)) = LOWER(TRIM(%s))
+                        ORDER BY s.hora_inicio DESC
+                        LIMIT 1
+                    """, (titular,))
+                    ses_jug = cur.fetchone()
+                    if ses_jug:
+                        mesa_id_efectiva = ses_jug["mesa_id"]
+                        sesion_id_efectiva = ses_jug["sesion_id"]
+
                 # Buscar si ya existe un pedido 'pendiente' para este mismo titular
                 pedido_existente = None
                 if titular != "Cliente Barra":
@@ -226,10 +255,10 @@ def crear_pedido(req: CrearPedidoRequest):
                 if pedido_existente:
                     pedido_id = pedido_existente["id"]
                     codigo_pedido = pedido_existente["codigo_pedido"]
-                    if req.mesa_id and not pedido_existente.get("mesa_id"):
+                    if mesa_id_efectiva and not pedido_existente.get("mesa_id"):
                         cur.execute(
                             "UPDATE pedidos SET mesa_id = %s, sesion_id = COALESCE(sesion_id, %s) WHERE id = %s",
-                            (req.mesa_id, sesion_id, pedido_id),
+                            (mesa_id_efectiva, sesion_id_efectiva, pedido_id),
                         )
                 else:
                     cur.execute("SELECT COUNT(*) + 1 as seq FROM pedidos")
@@ -239,7 +268,7 @@ def crear_pedido(req: CrearPedidoRequest):
                         INSERT INTO pedidos (codigo_pedido, sesion_id, mesa_id, origen, estado, total_pedido, nota, deportista)
                         VALUES (%s, %s, %s, %s, 'pendiente', 0.0, %s, %s)
                         RETURNING id
-                    """, (codigo_pedido, sesion_id, req.mesa_id, req.origen, req.nota or titular, titular))
+                    """, (codigo_pedido, sesion_id_efectiva, mesa_id_efectiva, req.origen, req.nota or titular, titular))
                     pedido_id = cur.fetchone()["id"]
 
                 for item in items_grupo:
@@ -375,7 +404,7 @@ def cargar_tiempo_a_cuenta(req: CargoTiempoRequest):
                     cur.execute("DELETE FROM pedidos WHERE id = %s", (op["id"],))
 
             # Agregar el cargo de tiempo
-            etiqueta_tiempo = f"Tiempo de juego ({req.minutos} min)"
+            etiqueta_tiempo = f"Tiempo de juego ({formatear_duracion(req.minutos)})"
             costo = max(0.0, float(req.costo_tiempo))
             cur.execute("""
                 INSERT INTO detalle_pedidos (pedido_id, producto_id, cantidad, precio_unitario, subtotal, nota)

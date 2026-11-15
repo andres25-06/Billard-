@@ -32,7 +32,7 @@ export default function ViewJugadores() {
   const [eliminando, setEliminando] = useState(false);
 
   const cargarJugadores = async () => {
-    setCargando(true);
+    if (jugadores.length === 0) setCargando(true);
     try {
       const data = await fetchClientes();
       setJugadores(Array.isArray(data?.clientes) ? data.clientes : []);
@@ -45,6 +45,10 @@ export default function ViewJugadores() {
 
   useEffect(() => {
     cargarJugadores();
+    window.addEventListener('billard_chamo_pedidos_actualizados', cargarJugadores);
+    return () => {
+      window.removeEventListener('billard_chamo_pedidos_actualizados', cargarJugadores);
+    };
   }, []);
 
   const jugadoresFiltrados = useMemo(() => {
@@ -101,6 +105,9 @@ export default function ViewJugadores() {
       }
       setModalAbierto(false);
       await cargarJugadores();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
+      }
     } catch (err: any) {
       setError(err.message || 'No se pudo guardar el jugador');
     } finally {
@@ -119,6 +126,9 @@ export default function ViewJugadores() {
       await eliminarCliente(jugadorAEliminar.id);
       setJugadorAEliminar(null);
       await cargarJugadores();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
+      }
     } catch (err: any) {
       alert(err.message || 'Error al eliminar jugador');
     } finally {

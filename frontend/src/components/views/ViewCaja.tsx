@@ -113,7 +113,7 @@ export default function ViewCaja() {
 
   const cargarTurno = async () => {
     try {
-      setCargando(true);
+      if (!turno) setCargando(true);
       const data = await fetchTurnoActivo();
       setTurno(data.turno || null);
     } catch (e) {
@@ -125,6 +125,10 @@ export default function ViewCaja() {
 
   useEffect(() => {
     cargarTurno();
+    window.addEventListener('billard_chamo_pedidos_actualizados', cargarTurno);
+    return () => {
+      window.removeEventListener('billard_chamo_pedidos_actualizados', cargarTurno);
+    };
   }, []);
 
   // Total declarado mediante calculadora táctica
