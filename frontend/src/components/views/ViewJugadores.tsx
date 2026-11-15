@@ -1,7 +1,20 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Users, Plus, Pencil, Trash2, Search, X, Check, Phone, User } from 'lucide-react';
+import {
+  Users,
+  Plus,
+  Pencil,
+  Trash2,
+  Search,
+  X,
+  Check,
+  Phone,
+  User,
+  Hash,
+  Tag,
+  AlertTriangle,
+} from 'lucide-react';
 import {
   fetchClientes,
   guardarCliente,
@@ -9,12 +22,16 @@ import {
   eliminarCliente,
 } from '@/lib/api';
 
-interface Jugador {
+export interface Jugador {
   id: string;
+  codigo?: string | null;
   nombre: string;
   apodo?: string | null;
+  referencia?: string | null;
   telefono?: string | null;
   visitas?: number;
+  tiene_homonimo?: boolean;
+  nombre_cuenta?: string;
 }
 
 export default function ViewJugadores() {
@@ -25,11 +42,13 @@ export default function ViewJugadores() {
   const [editando, setEditando] = useState<Jugador | null>(null);
   const [nombre, setNombre] = useState('');
   const [apodo, setApodo] = useState('');
+  const [referencia, setReferencia] = useState('');
   const [telefono, setTelefono] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [jugadorAEliminar, setJugadorAEliminar] = useState<Jugador | null>(null);
   const [eliminando, setEliminando] = useState(false);
+  const [errorEliminar, setErrorEliminar] = useState('');
 
   const cargarJugadores = async () => {
     if (jugadores.length === 0) setCargando(true);
@@ -57,15 +76,27 @@ export default function ViewJugadores() {
     return jugadores.filter(
       (j) =>
         j.nombre.toLowerCase().includes(q) ||
+        (j.codigo || '').toLowerCase().includes(q) ||
         (j.apodo || '').toLowerCase().includes(q) ||
+        (j.referencia || '').toLowerCase().includes(q) ||
         (j.telefono || '').toLowerCase().includes(q)
     );
   }, [jugadores, busqueda]);
+
+  // Detectar en tiempo real si el nombre escrito ya existe en otro jugador
+  const homonimosDetectados = useMemo(() => {
+    const n = nombre.trim().toLowerCase();
+    if (!n) return [];
+    return jugadores.filter(
+      (j) => j.nombre.trim().toLowerCase() === n && (!editando || j.id !== editando.id)
+    );
+  }, [jugadores, nombre, editando]);
 
   const abrirNuevo = () => {
     setEditando(null);
     setNombre('');
     setApodo('');
+    setReferencia('');
     setTelefono('');
     setError('');
     setModalAbierto(true);
@@ -75,6 +106,7 @@ export default function ViewJugadores() {
     setEditando(j);
     setNombre(j.nombre || '');
     setApodo(j.apodo || '');
+    setReferencia(j.referencia || '');
     setTelefono(j.telefono || '');
     setError('');
     setModalAbierto(true);
@@ -86,6 +118,15 @@ export default function ViewJugadores() {
       setError('El nombre del jugador es obligatorio.');
       return;
     }
+    if (homonimosDetectados.length > 0 && !referencia.trim() && !apodo.trim()) {
+      setError(
+        `Ya existe un jugador llamado "${nombre.trim()}" (${
+          homonimosDetectados[0].codigo ? `#${homonimosDetectados[0].codigo}` : 'registrado'
+        }). Ingresa una Referencia / Distintivo o Apodo para diferenciarlos.`
+      );
+      return;
+    }
+
     setGuardando(true);
     setError('');
     try {
@@ -94,13 +135,16 @@ export default function ViewJugadores() {
           editando.id,
           nombre.trim(),
           apodo.trim() || undefined,
-          telefono.trim() || undefined
+          telefono.trim() || undefined,
+          referencia.trim() || undefined
         );
       } else {
         await guardarCliente(
           nombre.trim(),
           apodo.trim() || undefined,
-          telefono.trim() || undefined
+          telefono.trim() || undefined,
+          referencia.trim() || undefined,
+          true
         );
       }
       setModalAbierto(false);
@@ -116,12 +160,14 @@ export default function ViewJugadores() {
   };
 
   const handleEliminar = (j: Jugador) => {
+    setErrorEliminar('');
     setJugadorAEliminar(j);
   };
 
   const confirmarEliminar = async () => {
     if (!jugadorAEliminar) return;
     setEliminando(true);
+    setErrorEliminar('');
     try {
       await eliminarCliente(jugadorAEliminar.id);
       setJugadorAEliminar(null);
@@ -130,7 +176,7 @@ export default function ViewJugadores() {
         window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
       }
     } catch (err: any) {
-      alert(err.message || 'Error al eliminar jugador');
+      setErrorEliminar(err.message || 'Error al eliminar jugador');
     } finally {
       setEliminando(false);
     }
@@ -159,8 +205,8 @@ export default function ViewJugadores() {
               type="text"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar jugador..."
-              className="pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500 w-56"
+              placeholder="Buscar nombre, #J-001, apodo..."
+              className="pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500 w-64"
             />
           </div>
 
@@ -195,9 +241,30 @@ export default function ViewJugadores() {
                     {j.nombre.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-900 truncate">{j.nombre}</p>
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      {j.apodo && <span className="truncate">"{j.apodo}"</span>}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {j.codigo && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-700 font-['JetBrains_Mono',monospace] text-[10px] font-extrabold shrink-0">
+                          #{j.codigo}
+                        </span>
+                      )}
+                      <p className="text-sm font-bold text-slate-900 truncate">{j.nombre}</p>
+                      {j.tiene_homonimo && (
+                        <span
+                          title="Existen dos o más jugadores con este mismo nombre"
+                          className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold shrink-0"
+                        >
+                          Homónimo
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center flex-wrap gap-2 text-xs text-slate-500 mt-0.5">
+                      {j.apodo && <span className="truncate font-semibold text-slate-600">"{j.apodo}"</span>}
+                      {j.referencia && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-[11px] font-semibold">
+                          <Tag className="w-2.5 h-2.5" />
+                          {j.referencia}
+                        </span>
+                      )}
                       {j.telefono && (
                         <span className="flex items-center gap-1">
                           <Phone className="w-3 h-3" />
@@ -249,6 +316,10 @@ export default function ViewJugadores() {
                 <h3 className="text-base font-extrabold text-slate-900">
                   {editando ? 'Editar Jugador' : 'Nuevo Jugador'}
                 </h3>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 font-['JetBrains_Mono',monospace] text-[11px] font-bold">
+                  <Hash className="w-3 h-3" />
+                  {editando?.codigo ? editando.codigo : 'Carnet Auto'}
+                </span>
               </div>
               <button
                 type="button"
@@ -262,6 +333,30 @@ export default function ViewJugadores() {
             {error && (
               <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
                 {error}
+              </div>
+            )}
+
+            {homonimosDetectados.length > 0 && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+                <div className="flex items-center gap-1.5 font-extrabold text-amber-800">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Ya existe un jugador con este mismo nombre:</span>
+                </div>
+                <ul className="pl-5 list-disc text-[11px] font-semibold text-amber-800">
+                  {homonimosDetectados.map((h) => (
+                    <li key={h.id}>
+                      <span className="font-['JetBrains_Mono',monospace] font-bold">
+                        #{h.codigo || 'J'}
+                      </span>{' '}
+                      · {h.nombre}
+                      {h.apodo ? ` ("${h.apodo}")` : ''}
+                      {h.referencia ? ` — Ref: ${h.referencia}` : ''}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-[11px] text-amber-700 pt-0.5">
+                  Agrega una <strong>Referencia / Distintivo</strong> abajo para no mezclar sus cuentas en mesas y barra.
+                </p>
               </div>
             )}
 
@@ -290,6 +385,28 @@ export default function ViewJugadores() {
                   onChange={(e) => setApodo(e.target.value)}
                   placeholder="Ej. El Chamo"
                   className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Referencia / Distintivo{' '}
+                  {homonimosDetectados.length > 0 ? (
+                    <span className="text-amber-700 font-extrabold">(Recomendado por homónimo *)</span>
+                  ) : (
+                    <span className="text-slate-400 font-semibold">(opcional, útil si se llaman igual)</span>
+                  )}
+                </label>
+                <input
+                  type="text"
+                  value={referencia}
+                  onChange={(e) => setReferencia(e.target.value)}
+                  placeholder="Ej. Vecino centro, Hijo de Don Pedro, Turno noche..."
+                  className={`w-full px-3 py-2 text-sm rounded-xl border focus:outline-none ${
+                    homonimosDetectados.length > 0
+                      ? 'border-amber-400 bg-amber-50/40 focus:border-amber-600'
+                      : 'border-slate-200 focus:border-emerald-500'
+                  }`}
                 />
               </div>
 
@@ -346,10 +463,20 @@ export default function ViewJugadores() {
                 <h3 className="text-base font-extrabold text-slate-900">Eliminar jugador</h3>
                 <p className="text-xs text-slate-500">
                   ¿Seguro que deseas eliminar a{' '}
-                  <span className="font-bold text-slate-800">{jugadorAEliminar.nombre}</span>?
+                  <span className="font-bold text-slate-800">
+                    {jugadorAEliminar.codigo ? `#${jugadorAEliminar.codigo} · ` : ''}
+                    {jugadorAEliminar.nombre}
+                  </span>
+                  ?
                 </p>
               </div>
             </div>
+
+            {errorEliminar && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                {errorEliminar}
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button

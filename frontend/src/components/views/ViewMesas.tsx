@@ -97,12 +97,24 @@ export default function ViewMesas({
   const [bloquePrepago, setBloquePrepago] = useState<number>(60);
   const [jugadoresCuenta, setJugadoresCuenta] = useState<string[]>(['Mesa']);
   const [nuevoJugadorInput, setNuevoJugadorInput] = useState<string>('');
-  const [clientesBD, setClientesBD] = useState<Array<{ id: string; nombre: string; apodo?: string; visitas?: number }>>([]);
+  const [clientesBD, setClientesBD] = useState<
+    Array<{
+      id: string;
+      codigo?: string;
+      nombre: string;
+      apodo?: string;
+      referencia?: string;
+      nombre_cuenta?: string;
+      visitas?: number;
+    }>
+  >([]);
   const [menuClientesAbierto, setMenuClientesAbierto] = useState<boolean>(false);
   const [modalNuevoCliente, setModalNuevoCliente] = useState<boolean>(false);
   const [nuevoClienteNombre, setNuevoClienteNombre] = useState<string>('');
   const [nuevoClienteApodo, setNuevoClienteApodo] = useState<string>('');
+  const [nuevoClienteReferencia, setNuevoClienteReferencia] = useState<string>('');
   const [nuevoClienteTelefono, setNuevoClienteTelefono] = useState<string>('');
+  const [errorNuevoCliente, setErrorNuevoCliente] = useState<string>('');
   const [guardandoNuevoCliente, setGuardandoNuevoCliente] = useState<boolean>(false);
 
   const handleGuardarNuevoClienteModal = async () => {
@@ -110,26 +122,35 @@ export default function ViewMesas({
     if (!limpio) return;
     try {
       setGuardandoNuevoCliente(true);
+      setErrorNuevoCliente('');
       const res = await guardarCliente(
         limpio,
         nuevoClienteApodo.trim() || undefined,
-        nuevoClienteTelefono.trim() || undefined
+        nuevoClienteTelefono.trim() || undefined,
+        nuevoClienteReferencia.trim() || undefined,
+        true
       );
+      const etiqueta =
+        res?.cliente && nuevoClienteReferencia.trim()
+          ? `${res.cliente.nombre} (${nuevoClienteReferencia.trim()})`
+          : res?.cliente?.nombre || limpio;
       if (res?.cliente) {
         setClientesBD((prev) => [res.cliente, ...prev]);
       }
-      if (!jugadoresCuenta.some((j) => j.toLowerCase() === limpio.toLowerCase())) {
-        setJugadoresCuenta((prev) => [...prev, limpio]);
+      if (!jugadoresCuenta.some((j) => j.toLowerCase() === etiqueta.toLowerCase())) {
+        setJugadoresCuenta((prev) => [...prev, etiqueta]);
       }
       setNuevoClienteNombre('');
       setNuevoClienteApodo('');
+      setNuevoClienteReferencia('');
       setNuevoClienteTelefono('');
+      setErrorNuevoCliente('');
       setModalNuevoCliente(false);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
       }
     } catch (e: any) {
-      alert(e.message || 'Error al registrar cliente');
+      setErrorNuevoCliente(e.message || 'Error al registrar cliente');
     } finally {
       setGuardandoNuevoCliente(false);
     }
@@ -138,7 +159,11 @@ export default function ViewMesas({
   const handleAgregarJugadorDesdeMenu = async (nombre: string) => {
     const limpio = nombre.trim();
     if (!limpio) return;
-    const existeEnBD = clientesBD.some((c) => c.nombre.toLowerCase() === limpio.toLowerCase());
+    const existeEnBD = clientesBD.some(
+      (c) =>
+        c.nombre.toLowerCase() === limpio.toLowerCase() ||
+        (c.nombre_cuenta || '').toLowerCase() === limpio.toLowerCase()
+    );
     if (!existeEnBD) {
       try {
         const res = await guardarCliente(limpio);
@@ -920,23 +945,46 @@ export default function ViewMesas({
                   </div>
 
                   {menuClientesAbierto && (
-                    <div className="absolute left-0 right-0 top-11 z-30 max-h-40 overflow-y-auto rounded-xl bg-white border border-slate-300 shadow-2xl p-1.5 space-y-1">
+                    <div className="absolute left-0 right-0 top-11 z-30 max-h-44 overflow-y-auto rounded-xl bg-white border border-slate-300 shadow-2xl p-1.5 space-y-1">
                       {clientesBD
-                        .filter((c) =>
-                          c.nombre.toLowerCase().includes(nuevoJugadorInput.trim().toLowerCase())
-                        )
-                        .slice(0, 6)
-                        .map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => handleAgregarJugadorDesdeMenu(c.nombre)}
-                            className="w-full px-3 py-1.5 rounded-lg hover:bg-slate-100 text-left text-xs font-bold text-[#28353E] flex items-center justify-between cursor-pointer"
-                          >
-                            <span>{c.nombre}</span>
-                            <span className="text-[10px] text-slate-400 font-semibold">Cliente registrado</span>
-                          </button>
-                        ))}
+                        .filter((c) => {
+                          const q = nuevoJugadorInput.trim().toLowerCase();
+                          return (
+                            c.nombre.toLowerCase().includes(q) ||
+                            (c.codigo || '').toLowerCase().includes(q) ||
+                            (c.apodo || '').toLowerCase().includes(q) ||
+                            (c.referencia || '').toLowerCase().includes(q)
+                          );
+                        })
+                        .slice(0, 8)
+                        .map((c) => {
+                          const etiqueta = c.nombre_cuenta || c.nombre;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => handleAgregarJugadorDesdeMenu(etiqueta)}
+                              className="w-full px-3 py-1.5 rounded-lg hover:bg-slate-100 text-left text-xs font-bold text-[#28353E] flex items-center justify-between cursor-pointer"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {c.codigo && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600 font-['JetBrains_Mono',monospace] text-[10px] font-bold shrink-0">
+                                    #{c.codigo}
+                                  </span>
+                                )}
+                                <span className="truncate">{c.nombre}</span>
+                                {c.referencia && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold shrink-0">
+                                    {c.referencia}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[10px] text-slate-400 font-semibold shrink-0 ml-2">
+                                {c.apodo ? `"${c.apodo}"` : 'Registrado'}
+                              </span>
+                            </button>
+                          );
+                        })}
 
                       {nuevoJugadorInput.trim() &&
                         !clientesBD.some(
@@ -1015,6 +1063,12 @@ export default function ViewMesas({
             </div>
 
             <div className="p-5 space-y-3 text-xs">
+              {errorNuevoCliente && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] font-bold text-red-700">
+                  {errorNuevoCliente}
+                </div>
+              )}
+
               <div>
                 <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
                   Nombre completo *
@@ -1043,6 +1097,19 @@ export default function ViewMesas({
                   value={nuevoClienteApodo}
                   onChange={(e) => setNuevoClienteApodo(e.target.value)}
                   placeholder="Ej: El Zurdo"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-semibold text-[#28353E] focus:outline-none focus:ring-2 focus:ring-[#184A35]"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+                  Referencia / Distintivo (si hay homónimo)
+                </label>
+                <input
+                  type="text"
+                  value={nuevoClienteReferencia}
+                  onChange={(e) => setNuevoClienteReferencia(e.target.value)}
+                  placeholder="Ej: Vecino centro, Hijo de Don Pedro..."
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-semibold text-[#28353E] focus:outline-none focus:ring-2 focus:ring-[#184A35]"
                 />
               </div>
@@ -1323,39 +1390,52 @@ export default function ViewMesas({
                     }}
                   >
                     {clientesBD
-                      .filter((c) =>
-                        c.nombre.toLowerCase().includes(busquedaTitularCobro.trim().toLowerCase())
-                      )
+                      .filter((c) => {
+                        const q = busquedaTitularCobro.trim().toLowerCase();
+                        return (
+                          c.nombre.toLowerCase().includes(q) ||
+                          (c.codigo || '').toLowerCase().includes(q) ||
+                          (c.apodo || '').toLowerCase().includes(q) ||
+                          (c.referencia || '').toLowerCase().includes(q)
+                        );
+                      })
                       .slice(0, 5)
-                      .map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => {
-                            setTitularCobro(c.nombre);
-                            setBusquedaTitularCobro('');
-                          }}
-                          style={{
-                            padding: '6px 10px',
-                            borderRadius: '8px',
-                            border: 'none',
-                            background:
-                              titularCobro.toLowerCase() === c.nombre.toLowerCase()
-                                ? '#ECFDF5'
-                                : 'transparent',
-                            textAlign: 'left',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            color: '#0F172A',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                          }}
-                        >
-                          <span>{c.nombre}</span>
-                          <span style={{ fontSize: '10px', color: '#64748B' }}>Seleccionar</span>
-                        </button>
-                      ))}
+                      .map((c) => {
+                        const etiqueta = c.nombre_cuenta || c.nombre;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setTitularCobro(etiqueta);
+                              setBusquedaTitularCobro('');
+                            }}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '8px',
+                              border: 'none',
+                              background:
+                                titularCobro.toLowerCase() === etiqueta.toLowerCase()
+                                  ? '#ECFDF5'
+                                  : 'transparent',
+                              textAlign: 'left',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              color: '#0F172A',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <span>
+                              {c.codigo ? `#${c.codigo} · ` : ''}
+                              {etiqueta}
+                            </span>
+                            <span style={{ fontSize: '10px', color: '#64748B' }}>Seleccionar</span>
+                          </button>
+                        );
+                      })}
                     {!clientesBD.some(
                       (c) => c.nombre.toLowerCase() === busquedaTitularCobro.trim().toLowerCase()
                     ) && (
@@ -1837,12 +1917,19 @@ export default function ViewMesas({
                   ? clientesBD.filter(
                       (c) =>
                         c.nombre.toLowerCase().includes(q) ||
-                        (c.apodo || '').toLowerCase().includes(q)
+                        (c.codigo || '').toLowerCase().includes(q) ||
+                        (c.apodo || '').toLowerCase().includes(q) ||
+                        (c.referencia || '').toLowerCase().includes(q)
                     )
                   : clientesBD;
                 const etiquetaMesa = `Mesa ${modalNuevoTiempo.numero}`;
                 const existeExacto =
-                  q && clientesBD.some((c) => c.nombre.toLowerCase() === q);
+                  q &&
+                  clientesBD.some(
+                    (c) =>
+                      c.nombre.toLowerCase() === q ||
+                      (c.nombre_cuenta || '').toLowerCase() === q
+                  );
 
                 return (
                   <>
@@ -1894,12 +1981,13 @@ export default function ViewMesas({
                     </button>
 
                     {filtrados.map((c) => {
-                      const seleccionado = jugadorCuenta === c.nombre;
+                      const etiqueta = c.nombre_cuenta || c.nombre;
+                      const seleccionado = jugadorCuenta === etiqueta || jugadorCuenta === c.nombre;
                       return (
                         <button
                           key={c.id}
                           type="button"
-                          onClick={() => setJugadorCuenta(c.nombre)}
+                          onClick={() => setJugadorCuenta(etiqueta)}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -1931,12 +2019,19 @@ export default function ViewMesas({
                               {c.nombre.charAt(0).toUpperCase()}
                             </div>
                             <div>
-                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
-                                {c.nombre}
+                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                {c.codigo && (
+                                  <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', background: '#E2E8F0', color: '#334155', padding: '1px 5px', borderRadius: '4px', fontWeight: 800 }}>
+                                    #{c.codigo}
+                                  </span>
+                                )}
+                                <span>{c.nombre}</span>
                               </div>
-                              {c.apodo && (
+                              {(c.apodo || c.referencia) && (
                                 <div style={{ fontSize: '11px', color: '#64748B' }}>
-                                  "{c.apodo}"
+                                  {c.apodo ? `"${c.apodo}"` : ''}
+                                  {c.apodo && c.referencia ? ' · ' : ''}
+                                  {c.referencia ? `Ref: ${c.referencia}` : ''}
                                 </div>
                               )}
                             </div>

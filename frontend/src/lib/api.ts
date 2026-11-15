@@ -260,11 +260,23 @@ export async function fetchMetodosPago() {
   return res.json();
 }
 
-export async function guardarCliente(nombre: string, apodo?: string, telefono?: string) {
+export async function guardarCliente(
+  nombre: string,
+  apodo?: string,
+  telefono?: string,
+  referencia?: string,
+  forzarHomonimo: boolean = false
+) {
   const res = await fetch(`${API_BASE}/clientes`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nombre, apodo, telefono }),
+    body: JSON.stringify({
+      nombre,
+      apodo,
+      telefono,
+      referencia,
+      forzar_homonimo: forzarHomonimo,
+    }),
   });
   if (!res.ok) {
     const err = await res.json();
@@ -277,12 +289,13 @@ export async function actualizarCliente(
   clienteId: string,
   nombre: string,
   apodo?: string,
-  telefono?: string
+  telefono?: string,
+  referencia?: string
 ) {
   const res = await fetch(`${API_BASE}/clientes/${clienteId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nombre, apodo, telefono }),
+    body: JSON.stringify({ nombre, apodo, telefono, referencia }),
   });
   if (!res.ok) {
     const err = await res.json();

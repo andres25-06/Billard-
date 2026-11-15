@@ -239,11 +239,8 @@ def abrir_mesa(mesa_id: str, req: AbrirMesaRequest):
                 """, (sesion_id, idx, nombre))
                 # Si no es la cuenta genérica 'Mesa', guardar/actualizar en directorio de clientes
                 if nombre.lower() != "mesa" and not nombre.lower().startswith("cuenta "):
-                    cur.execute("""
-                        INSERT INTO clientes (nombre, visitas)
-                        VALUES (%s, 1)
-                        ON CONFLICT (nombre) DO UPDATE SET visitas = clientes.visitas + 1
-                    """, (nombre,))
+                    from app.api.clientes import registrar_visita_cliente
+                    registrar_visita_cliente(cur, nombre)
 
             # Si alguno de los jugadores de esta mesa ya tenía un pedido 'pendiente' en barra, vincularlo a esta mesa y sesión
             jugadores_reales = [n.lower() for n in nombres_finales if n.lower() != "mesa"]
@@ -302,11 +299,8 @@ def agregar_cuenta_sesion(mesa_id: str, req: AgregarCuentaMesaRequest):
             nuevo = cur.fetchone()
 
             if nombre_limpio.lower() != "mesa" and not nombre_limpio.lower().startswith("cuenta "):
-                cur.execute("""
-                    INSERT INTO clientes (nombre, visitas)
-                    VALUES (%s, 1)
-                    ON CONFLICT (nombre) DO UPDATE SET visitas = clientes.visitas + 1
-                """, (nombre_limpio,))
+                from app.api.clientes import registrar_visita_cliente
+                registrar_visita_cliente(cur, nombre_limpio)
 
             return {"jugador": nuevo}
 

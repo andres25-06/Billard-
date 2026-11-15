@@ -112,7 +112,17 @@ export default function DrawerPedidos({
   // Dropdown de clientes
   const [dropdownClienteAbierto, setDropdownClienteAbierto] = useState<boolean>(false);
   const [busquedaCliente, setBusquedaCliente] = useState<string>('');
-  const [clientesBD, setClientesBD] = useState<Array<{ id: string; nombre: string; apodo?: string; visitas?: number }>>([]);
+  const [clientesBD, setClientesBD] = useState<
+    Array<{
+      id: string;
+      codigo?: string;
+      nombre: string;
+      apodo?: string;
+      referencia?: string;
+      nombre_cuenta?: string;
+      visitas?: number;
+    }>
+  >([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const [cuentasExtra, setCuentasExtra] = useState<{ [mesaId: string]: string[] }>({});
@@ -196,18 +206,30 @@ export default function DrawerPedidos({
     ...extras.map((nombre) => ({ id: `extra-${nombre}`, nombre, puntos: 0 })),
   ];
 
-  const clientesFiltrados = clientesBD.filter((c) =>
-    c.nombre.toLowerCase().includes(busquedaCliente.toLowerCase())
+  const qCli = busquedaCliente.trim().toLowerCase();
+  const clientesFiltrados = clientesBD.filter(
+    (c) =>
+      c.nombre.toLowerCase().includes(qCli) ||
+      (c.codigo || '').toLowerCase().includes(qCli) ||
+      (c.apodo || '').toLowerCase().includes(qCli) ||
+      (c.referencia || '').toLowerCase().includes(qCli) ||
+      (c.nombre_cuenta || '').toLowerCase().includes(qCli)
   );
   const existeExacto = clientesBD.some(
-    (c) => c.nombre.toLowerCase() === busquedaCliente.trim().toLowerCase()
+    (c) =>
+      c.nombre.toLowerCase() === qCli ||
+      (c.nombre_cuenta || '').toLowerCase() === qCli
   );
 
   const handleSeleccionarOCrearCliente = async (nombreCliente: string) => {
     const limpio = nombreCliente.trim();
     if (!limpio) return;
 
-    const existe = clientesBD.some((c) => c.nombre.toLowerCase() === limpio.toLowerCase());
+    const existe = clientesBD.some(
+      (c) =>
+        c.nombre.toLowerCase() === limpio.toLowerCase() ||
+        (c.nombre_cuenta || '').toLowerCase() === limpio.toLowerCase()
+    );
     if (!existe) {
       try {
         const res = await guardarCliente(limpio);
@@ -446,19 +468,53 @@ export default function DrawerPedidos({
                       {cuentaActiva === 'Mesa' && <Check className="w-3.5 h-3.5" />}
                     </button>
 
-                    {clientesFiltrados.slice(0, 6).map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => handleSeleccionarOCrearCliente(c.nombre)}
-                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left transition-all ${
-                          cuentaActiva.toLowerCase() === c.nombre.toLowerCase() ? 'bg-[#28353E] text-white font-bold' : 'text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span className="truncate">{c.nombre}</span>
-                        {cuentaActiva.toLowerCase() === c.nombre.toLowerCase() && <Check className="w-3.5 h-3.5" />}
-                      </button>
-                    ))}
+                    {clientesFiltrados.slice(0, 8).map((c) => {
+                      const etiquetaCuenta = c.nombre_cuenta || c.nombre;
+                      const seleccionado =
+                        cuentaActiva.toLowerCase() === etiquetaCuenta.toLowerCase() ||
+                        cuentaActiva.toLowerCase() === c.nombre.toLowerCase();
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => handleSeleccionarOCrearCliente(etiquetaCuenta)}
+                          className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left transition-all ${
+                            seleccionado
+                              ? 'bg-[#28353E] text-white font-bold'
+                              : 'text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="min-w-0 flex flex-col">
+                            <div className="flex items-center gap-1.5 truncate">
+                              {c.codigo && (
+                                <span
+                                  className={`font-['JetBrains_Mono',monospace] text-[10px] font-bold px-1 rounded ${
+                                    seleccionado
+                                      ? 'bg-white/15 text-emerald-300'
+                                      : 'bg-slate-200/80 text-slate-600'
+                                  }`}
+                                >
+                                  #{c.codigo}
+                                </span>
+                              )}
+                              <span className="truncate">{c.nombre}</span>
+                            </div>
+                            {(c.referencia || c.apodo) && (
+                              <span
+                                className={`text-[10px] truncate ${
+                                  seleccionado ? 'text-slate-300' : 'text-slate-400'
+                                }`}
+                              >
+                                {c.apodo ? `"${c.apodo}"` : ''}
+                                {c.apodo && c.referencia ? ' · ' : ''}
+                                {c.referencia ? `Ref: ${c.referencia}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          {seleccionado && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
 
                     {busquedaCliente.trim() && !existeExacto && (
                       <button

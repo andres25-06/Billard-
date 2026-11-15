@@ -4,6 +4,7 @@ import psycopg2
 from psycopg2.pool import ThreadedConnectionPool
 from psycopg2.extras import RealDictCursor
 from contextlib import contextmanager
+from typing import Any, Iterator
 from app.core.config import settings
 
 # Evitar errores de decodificación UTF-8 con mensajes de libpq en español en Windows (CP1252)
@@ -86,7 +87,7 @@ def get_connection():
     ) from ultimo_error
 
 @contextmanager
-def get_db():
+def get_db() -> Iterator[Any]:
     global _POOL, _WORKING_PASSWORD
     if _POOL is not None:
         conn = None
