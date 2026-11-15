@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Sidebar, { ModuloId, SidebarStats } from '@/components/layout/Sidebar';
 import Topbar from '@/components/layout/Topbar';
-import ModalPIN from '@/components/modals/ModalPIN';
+import ModalPIN, { TicketCierreResumen } from '@/components/modals/ModalPIN';
 import DrawerPedidos, { Producto, Categoria } from '@/components/drawers/DrawerPedidos';
 
 import ViewMesas, { Mesa } from '@/components/views/ViewMesas';
@@ -60,8 +60,10 @@ export default function PCControlPage() {
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState<string>('');
   const [canasta, setCanasta] = useState<{ [itemKey: string]: ItemPedidoCanasta }>({});
 
-  // Modal PIN
+  // Modal PIN y cierre de sesión por entrega de cuentas (Arqueo)
   const [modalPinAbierto, setModalPinAbierto] = useState<boolean>(false);
+  const [modoPin, setModoPin] = useState<'bloqueo' | 'arqueo_entregado'>('bloqueo');
+  const [ticketArqueoReciente, setTicketArqueoReciente] = useState<TicketCierreResumen | null>(null);
 
   // Modal de notificación elegante (reemplaza alert nativo)
   const [modalNotificacion, setModalNotificacion] = useState<{ titulo: string; mensaje: string } | null>(null);
@@ -82,23 +84,62 @@ export default function PCControlPage() {
       .then((res) => {
         if (!res.turno) {
           setRequiereAperturaCaja(true);
+          try {
+            const guardado = sessionStorage.getItem('billard_arqueo_entregado');
+            if (guardado) {
+              setTicketArqueoReciente(JSON.parse(guardado));
+              setModoPin('arqueo_entregado');
+              setModalPinAbierto(true);
+            }
+          } catch {
+            // ignorar
+          }
+        } else {
+          try {
+            sessionStorage.removeItem('billard_arqueo_entregado');
+          } catch {
+            // ignorar
+          }
         }
       })
       .catch((err) => console.error('Error verificando turno activo:', err));
+  }, []);
+
+  const handleArqueoCompletado = useCallback((ticket: TicketCierreResumen) => {
+    setDrawerPedidos(false);
+    setTicketArqueoReciente(ticket);
+    setModoPin('arqueo_entregado');
+    setModalPinAbierto(true);
+    setRequiereAperturaCaja(true);
+    try {
+      sessionStorage.setItem('billard_arqueo_entregado', JSON.stringify(ticket));
+    } catch {
+      // ignorar
+    }
   }, []);
 
   const handleConfirmarAperturaDia = async () => {
     if (baseInicialDia < 0) return;
     try {
       setAbriendoCajaDia(true);
-      await abrirTurnoCaja(baseInicialDia);
+      await abrirTurnoCaja(Math.max(0, baseInicialDia));
       setRequiereAperturaCaja(false);
+      setTicketArqueoReciente(null);
+      setModoPin('bloqueo');
+      try {
+        sessionStorage.removeItem('billard_arqueo_entregado');
+      } catch {
+        // ignorar
+      }
       await cargarDatos();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('billard_chamo_pedidos_actualizados'));
       }
     } catch (e: any) {
-      alert(e.message || 'Error al abrir turno de caja');
+      setModalNotificacion({
+        titulo: 'Error al abrir turno',
+        mensaje: e.message || 'No se pudo iniciar el turno de caja',
+      });
     } finally {
       setAbriendoCajaDia(false);
     }
@@ -119,7 +160,12 @@ export default function PCControlPage() {
       setAlertas(resAlertas.alertas || []);
       setCategorias(resCats.categorias || []);
       setProductos(resProds.productos || []);
-      if (resStats) setStats(resStats);
+      if (resStats) {
+        setStats(resStats);
+        if (!resStats.caja_abierta) {
+          setRequiereAperturaCaja(true);
+        }
+      }
     } catch (e) {
       console.error('Error al sincronizar datos:', e);
     }
@@ -346,7 +392,11 @@ export default function PCControlPage() {
             <ViewInventario />
           </div>
           <div className={moduloActivo === 'caja' ? 'block h-full' : 'hidden'}>
-            <ViewCaja />
+            <ViewCaja
+              activo={moduloActivo === 'caja'}
+              onIrAModulo={setModuloActivo}
+              onArqueoCompletado={handleArqueoCompletado}
+            />
           </div>
           <div className={moduloActivo === 'torneos' ? 'block h-full' : 'hidden'}>
             <ViewTorneos />
@@ -379,11 +429,21 @@ export default function PCControlPage() {
         onEnviarPedido={handleEnviarPedido}
       />
 
-      {/* 4. Modal PIN de Bloqueo */}
+      {/* 4. Modal PIN de Bloqueo / Cierre de Sesión por Arqueo */}
       <ModalPIN
         abierto={modalPinAbierto}
-        onCerrar={() => setModalPinAbierto(false)}
-        onExito={() => setModalPinAbierto(false)}
+        modo={modoPin}
+        ticketCierre={ticketArqueoReciente}
+        onExito={() => {
+          setModalPinAbierto(false);
+          setModoPin('bloqueo');
+          setTicketArqueoReciente(null);
+          try {
+            sessionStorage.removeItem('billard_arqueo_entregado');
+          } catch {
+            // ignorar
+          }
+        }}
       />
 
       {/* Modal de Confirmación / Notificación */}
@@ -414,68 +474,140 @@ export default function PCControlPage() {
         </div>
       )}
 
-      {/* 5. Modal Obligatorio de Apertura de Caja (Primer Inicio del Día) */}
-      {requiereAperturaCaja && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 backdrop-blur-sm p-4 font-['Urbanist',sans-serif] select-none">
-          <div className="w-full max-w-md bg-white rounded-3xl p-8 border border-slate-300 shadow-2xl text-center">
-            <div className="w-16 h-16 rounded-2xl bg-[#184A35] text-white flex items-center justify-center mx-auto mb-4 shadow-md">
-              <svg className="w-8 h-8" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-              </svg>
+      {/* 5. Modal Obligatorio de Apertura de Caja (Bloquea toda operación cuando no hay turno activo) */}
+      {requiereAperturaCaja && !modalPinAbierto && (
+        <div
+          className="overlay show"
+          style={{
+            zIndex: 80,
+            background: 'rgba(20, 28, 34, 0.82)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <div className="modal" style={{ width: 'min(480px, 95vw)' }}>
+            <div className="m-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '11px',
+                    background: '#184A35',
+                    color: '#fff',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                  </svg>
+                </div>
+                <div>
+                  <div className="m-title">Apertura de Nuevo Turno de Caja</div>
+                  <div className="m-sub">
+                    La caja está cerrada. Debes abrir turno para habilitar mesas y ventas.
+                  </div>
+                </div>
+              </div>
+              <span
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  background: '#FEF2F2',
+                  border: '1px solid #FECDD3',
+                  color: '#BE123C',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  flexShrink: 0,
+                }}
+              >
+                Caja Cerrada
+              </span>
             </div>
 
-            <span className="text-[10px] font-black tracking-widest text-[#184A35] uppercase bg-[#184A35]/10 px-3 py-1 rounded-full">
-              Inicio de Jornada · Caja Cerrada
-            </span>
-
-            <h3 className="font-black text-2xl text-[#28353E] mt-3">
-              Apertura de Caja del Día
-            </h3>
-            <p className="text-xs font-semibold text-slate-500 mt-1">
-              Registra el dinero base físico en cajón para comenzar a operar. Esta base quedará fija hasta el cierre y arqueo de turno.
-            </p>
-
-            <div className="mt-5 p-4 bg-[#EDF2F7] rounded-2xl border border-slate-300/80 text-left">
-              <label className="text-[11px] font-black text-slate-600 uppercase tracking-wider block mb-2">
-                Base Inicial en Efectivo (COP)
-              </label>
-              <div className="relative flex items-center">
-                <span className="absolute left-3.5 font-mono font-black text-lg text-slate-400">$</span>
-                <input
-                  type="number"
-                  value={baseInicialDia || ''}
-                  onChange={(e) => setBaseInicialDia(Number(e.target.value))}
-                  placeholder="100000"
-                  className="w-full pl-8 pr-4 py-2.5 rounded-xl bg-white border border-slate-300 text-xl font-mono font-black text-[#28353E] focus:outline-none focus:ring-2 focus:ring-[#184A35]"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 mt-2.5">
-                {[50000, 100000, 200000].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setBaseInicialDia(preset)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      baseInicialDia === preset
-                        ? 'bg-[#184A35] text-white shadow-xs'
-                        : 'bg-white text-slate-700 hover:bg-slate-200 border border-slate-300'
-                    }`}
+            <div className="m-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div>
+                <span className="f-label">Base Inicial en Efectivo Físico (COP)</span>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <span
+                    style={{
+                      position: 'absolute',
+                      left: '14px',
+                      fontFamily: 'var(--font-mono)',
+                      fontWeight: 900,
+                      fontSize: '18px',
+                      color: '#64748B',
+                    }}
                   >
-                    ${preset.toLocaleString('es-CO')}
-                  </button>
-                ))}
+                    $
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    onKeyDown={(e) => {
+                      if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                    }}
+                    value={baseInicialDia || ''}
+                    onChange={(e) => setBaseInicialDia(Math.max(0, Number(e.target.value) || 0))}
+                    placeholder="100000"
+                    className="f-input"
+                    style={{
+                      paddingLeft: '32px',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '20px',
+                      fontWeight: 900,
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+                  {[50000, 100000, 200000].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setBaseInicialDia(preset)}
+                      style={{
+                        flex: 1,
+                        padding: '8px 10px',
+                        borderRadius: '10px',
+                        border: baseInicialDia === preset ? '1.5px solid #184A35' : '1px solid #CBD5E1',
+                        background: baseInicialDia === preset ? '#184A35' : '#fff',
+                        color: baseInicialDia === preset ? '#fff' : '#28353E',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ${preset.toLocaleString('es-CO')}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <button
-              onClick={handleConfirmarAperturaDia}
-              disabled={abriendoCajaDia || baseInicialDia < 0}
-              className="w-full mt-5 py-3.5 rounded-2xl bg-[#184A35] hover:bg-[#123828] text-white font-black text-sm shadow-lg shadow-[#184A35]/25 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
-            >
-              {abriendoCajaDia ? 'Iniciando Turno...' : 'Confirmar Base e Iniciar Turno'}
-            </button>
+            <div className="m-foot">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setModoPin('bloqueo');
+                  setModalPinAbierto(true);
+                }}
+              >
+                Bloquear Terminal
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={handleConfirmarAperturaDia}
+                disabled={abriendoCajaDia || baseInicialDia < 0}
+              >
+                {abriendoCajaDia ? 'Iniciando Turno...' : 'Confirmar Base e Iniciar Turno'}
+              </button>
+            </div>
           </div>
         </div>
       )}
