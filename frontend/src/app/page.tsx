@@ -169,7 +169,7 @@ export default function PCControlPage() {
           }
         }
       })
-      .catch((err) => console.error('Error verificando turno activo:', err));
+      .catch((err) => console.warn('No se pudo verificar turno activo (backend sin conexión):', err));
   }, []);
 
   const handleArqueoCompletado = useCallback((ticket: TicketCierreResumen) => {
@@ -234,7 +234,7 @@ export default function PCControlPage() {
         }
       }
     } catch (e) {
-      console.error('Error al sincronizar datos:', e);
+      console.warn('No se pudo sincronizar datos (backend sin conexión):', e);
     }
   }, []);
 

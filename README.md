@@ -1,169 +1,219 @@
 # 🎱 Sistema de Control y Gestión - Club de Billar & Café Bar "El Encuentro Tocano"
 
-Sistema integral y multiplataforma de control de mesas, cronometraje en vivo, pedidos de bar, inventario, arqueo de caja, reportes, torneos y configuración para clubes de billar.
+Sistema integral de control de mesas, cronometraje en vivo, pedidos de bar, jugadores, inventario con kardex, arqueo de caja, reportes, torneos, configuración, roles/permisos y copias de seguridad para clubes de billar.
 
-El proyecto está diseñado bajo una arquitectura modular de alto rendimiento que permite operar en red local (sin depender de internet) y facilita el empaquetado como aplicación de escritorio y app táctil tipo Kiosco.
+Arquitectura modular que opera en red local (sin depender de internet) y está preparada para empaquetarse como aplicación de escritorio y app táctil tipo Kiosco.
+
+> Estado detallado de avance: [docs/estado_actual.md](docs/estado_actual.md) · Instalación y ejecución: [EJECUCION.md](EJECUCION.md)
 
 ---
 
 ## 🎯 1. Objetivo del Proyecto
 
-El objetivo principal es digitalizar y automatizar por completo las operaciones del club de billar a través de **3 entornos sincronizados en tiempo real**:
+Digitalizar y automatizar las operaciones del club a través de **3 entornos sincronizados**:
 
-1. **Entorno 1 · PC de Control (Caja y Administración)**:
-   * Mapa de mesas en vivo con cronómetros por segundo/minuto y cálculo automático de cobro.
-   * Gestión de comandas y pedidos de bar (venta a mesas o venta directa en barra).
-   * Control de inventario en tiempo real con descuento automático de stock y alertas de stock bajo.
-   * Arqueo y cierre de turnos de caja discriminando métodos de pago (Efectivo, Nequi, Daviplata, Tarjeta).
-   * Control de hardware (encendido y apagado de luces de mesas mediante relés).
-
-2. **Entorno 2 · Monitor Táctil de 14" en Cada Mesa (Modo Kiosco)**:
-   * Pantalla táctil para que los clientes vean su tiempo consumido y costo acumulado.
-   * Marcador digital de carambolas / puntos interactivo.
-   * Catálogo digital para pedir tragos, bebidas y snacks directamente a la barra.
-   * Botón de "Llamar al Mesero" / "Pedir la Cuenta" con alertas visuales y sonoras en la PC de control.
-
-3. **Entorno 3 · Smart TV Gigante (Marcadores Deportivos)**:
-   * Visualización tipo transmisión deportiva con el estado de todas las mesas.
-   * Marcador en vivo para partidas de campeonato, torneos y llaves eliminatorias.
-   * Espacio para publicidad del local y promociones del bar.
+1. **Entorno 1 · PC de Control (Caja y Administración)** — ✅ *Implementado*
+   * Mapa de mesas en vivo con cronómetros y cálculo automático de cobro.
+   * Comandas y pedidos de bar (venta a mesa, a jugador o venta directa en barra).
+   * Registro de jugadores/clientes con código automático `#J-XXX`.
+   * Inventario con kardex, proveedores, surtido y egreso automático en caja.
+   * Apertura, movimientos, arqueo y cierre de turnos de caja (Efectivo / Transferencia).
+   * Reportes reales con calendario multi-modo y exportación.
+   * Ajustes del club, tarifas, personal con roles/permisos y PIN, y copias de seguridad.
+2. **Entorno 2 · Monitor Táctil de 14" en Cada Mesa (Modo Kiosco)** — ⏳ *Pendiente*
+   * Tiempo y costo acumulado, marcador de carambolas, catálogo para pedir a barra, botón "Llamar al Mesero" / "Pedir la Cuenta".
+3. **Entorno 3 · Smart TV (Marcadores Deportivos)** — ⏳ *Pendiente*
+   * Estado de todas las mesas, marcadores de torneo y espacio publicitario.
 
 ---
 
-## 🏛️ 2. Arquitectura Tecnológica y Metodología
+## 🏛️ 2. Arquitectura Tecnológica
 
-### Stack Tecnológico:
-* **Frontend**: [Next.js](https://nextjs.org/) 15 (React 19, TypeScript, Tailwind CSS, Lucide Icons).
-* **Backend API**: [FastAPI](https://fastapi.tiangolo.com/) (Python 3.11+, Uvicorn, Pydantic v2).
-* **Base de Datos**: [PostgreSQL](https://www.postgresql.org/) 18 (Local) con soporte 100% compatible con **Supabase** para migración futura a la nube.
-* **Control de Versiones BD**: Tabla dedicada `versiones_bd` para trazabilidad de migraciones.
+| Capa | Tecnología |
+| :--- | :--- |
+| Frontend | Next.js 15 (React 19, TypeScript, Tailwind CSS, Lucide Icons) |
+| Backend API | FastAPI (Python 3.11+, Uvicorn, Pydantic v2, psycopg2) |
+| Base de Datos | PostgreSQL 18 local (compatible con Supabase) |
+| Versionado BD | Tabla `versiones_bd` + scripts en `database/migrations/` |
+| Tareas en segundo plano | Bucle asíncrono en el `startup` de FastAPI que revisa cada minuto si toca ejecutar un backup automático |
 
-### Estrategia de Desarrollo y Viabilidad de App:
-1. **Desarrollo Web Primero**: Se construye el núcleo de la aplicación web utilizando componentes reactivos y endpoints REST optimizados.
-2. **Empaquetado Multi-Entorno**:
-   * **PC de Control**: Se puede utilizar vía navegador web local o empaquetado como ejecutable `.exe` mediante **Tauri / Electron** para comunicación directa con impresoras térmicas ESC/POS y tarjetas de relés USB/Serial.
-   * **Tablets de Mesa**: Se configuran como **PWA (Progressive Web App)** en pantalla completa / modo Kiosco (sin barras de navegador), dando la experiencia de una aplicación nativa Android.
-   * **Smart TV**: Se consume directamente por URL local o TV Box.
-3. **Resiliencia Local (Sin Internet)**:
-   * Toda la base de datos corre en PostgreSQL local en la PC de caja.
-   * La caída de conexión a internet no detiene ni el cronómetro de las mesas ni la facturación del bar.
+### Principios
+1. **Web primero**: componentes reactivos + endpoints REST.
+2. **Resiliencia local**: PostgreSQL corre en la PC de caja; la caída de internet no detiene cronómetros ni facturación.
+3. **Sincronización por sondeo**: el frontend refresca datos cada 4 s (`cargarDatos` en `page.tsx`) y mediante el evento `billard_chamo_pedidos_actualizados`.
+4. **Empaquetado futuro**: Tauri/Electron (PC de control), PWA Kiosco (tablets), URL local (Smart TV).
 
 ---
 
-## 📂 3. Estructura Actual del Proyecto
+## 📂 3. Estructura del Proyecto
 
 ```text
 Billard-/
-├── backend/                             # API Backend desarrollada en FastAPI
-│   ├── .venv/                           # Entorno virtual de Python con dependencias instaladas
+├── backend/                               # API FastAPI
+│   ├── .venv/                             # Entorno virtual Python
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── mesas.py                 # Apertura, cierre, cronómetro, luces y carambolas
-│   │   │   ├── pedidos.py               # Gestión de pedidos y descuento de stock
-│   │   │   ├── productos.py             # Categorías, productos y ajuste de inventario
-│   │   │   ├── caja.py                  # Turnos, apertura de caja, movimientos y arqueo
-│   │   │   └── alertas.py               # Llamados de mesas y notificaciones en vivo
+│   │   │   ├── mesas.py                   # Apertura/cierre, cuentas por mesa/jugador, carambolas, luz
+│   │   │   ├── pedidos.py                 # Pedidos, cargo de tiempo, estados, edición y anulación
+│   │   │   ├── productos.py               # Categorías, proveedores, productos, stock y kardex (revertir)
+│   │   │   ├── caja.py                    # Turno activo, apertura, movimientos y cierre/arqueo
+│   │   │   ├── clientes.py                # CRUD de jugadores con código #J-XXX y referencia
+│   │   │   ├── metodos_pago.py            # Catálogo de métodos de pago
+│   │   │   ├── alertas.py                 # Llamados de mesa activos y atención
+│   │   │   ├── reportes.py                # Resumen de ventas y cierres de caja por rango
+│   │   │   ├── configuracion.py           # Ajustes del club, tarifas, usuarios, roles, permisos y PIN
+│   │   │   └── backups.py                 # Configuración, ejecución, detalle y descarga de copias de seguridad
 │   │   └── core/
-│   │       ├── config.py                # Configuración y variables de entorno
-│   │       └── database.py              # Pool de conexiones a PostgreSQL
-│   ├── main.py                          # Entrada principal FastAPI y middlewares CORS
-│   └── requirements.txt                 # Dependencias Python
+│   │       ├── config.py                  # Variables de entorno (.env)
+│   │       └── database.py                # Pool de conexiones y context manager get_db()
+│   ├── tests/
+│   │   ├── test_mesas.py                  # Prueba de integración del ciclo de mesa
+│   │   └── test_pedidos.py                # Prueba de integración de pedidos
+│   ├── main.py                            # FastAPI, CORS, routers, /api/stats-sidebar y tarea de backups
+│   └── requirements.txt
 │
-├── frontend/                            # Aplicación Frontend desarrollada en Next.js
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── globals.css              # Estilos globales, tipografía Urbanist/JetBrains Mono y paleta Slate/Billar (#28353E, #184A35, #EDF2F7)
-│   │   │   ├── layout.tsx               # Plantilla raíz con fuentes Google (Urbanist y JetBrains Mono)
-│   │   │   └── page.tsx                 # Entorno 1: PC de Control + Apertura obligatoria de caja al iniciar jornada
-│   │   ├── components/
-│   │   │   ├── layout/
-│   │   │   │   ├── Sidebar.tsx          # Menú lateral con indicador animado, Reportes/Ajustes abajo y bloqueo PIN
-│   │   │   │   └── Topbar.tsx           # Cabecera dinámica con estado de caja, alertas y acceso rápido a Barra
-│   │   │   ├── views/
-│   │   │   │   ├── ViewMesas.tsx        # Módulo 1: Mapa interactivo de mesas, cronometraje, carambolas y cobro slide-over
-│   │   │   │   ├── ViewPedidos.tsx      # Módulo 2: Despacho y estado de órdenes
-│   │   │   │   ├── ViewInventario.tsx   # Módulo 3: Catálogo, existencias y ajuste de stock
-│   │   │   │   ├── ViewCaja.tsx         # Módulo 4: Turno activo, egresos menores, calculadora COP y tirilla 80mm
-│   │   │   │   ├── ViewTorneos.tsx      # Módulo 5: Fase de grupos ilimitados (editar/eliminar), llaves y partidas en vivo
-│   │   │   │   ├── ViewReportes.tsx     # Módulo 6: KPIs, gráfica Mesas vs Barra con eje Y, calendario de rango y detalle de cierres
-│   │   │   │   └── ViewConfiguracion.tsx# Módulo 7: Tarifas Tres Bandas y Pool, reglas de tiempo, personal/PIN y datos del club
-│   │   │   ├── drawers/
-│   │   │   │   └── DrawerPedidos.tsx    # Terminal POS lateral de Venta en Barra / Comandas con selector y registro de clientes
-│   │   │   └── modals/
-│   │   │       └── ModalPIN.tsx         # Modal numérico de 3 columnas para desbloqueo rápido con PIN
-│   │   └── lib/
-│   │       └── api.ts                   # Cliente HTTP para conectar con la API
-│   ├── tailwind.config.js               # Configuración de diseño y colores
-│   └── package.json                     # Dependencias de Node.js
+├── frontend/                              # Next.js
+│   └── src/
+│       ├── app/
+│       │   ├── globals.css                # Tipografía Urbanist/JetBrains Mono y paleta (#28353E, #184A35, #EDF2F7)
+│       │   ├── layout.tsx                 # Layout raíz y fuentes
+│       │   └── page.tsx                   # Entorno 1: sesión, bloqueo PIN, apertura de caja y navegación por módulos
+│       ├── components/
+│       │   ├── layout/
+│       │   │   ├── Sidebar.tsx            # Menú lateral filtrado por permisos, usuario activo y cerrar sesión
+│       │   │   └── Topbar.tsx             # Cabecera con estado de caja, alertas y acceso a Barra
+│       │   ├── views/
+│       │   │   ├── ViewMesas.tsx          # Mapa de mesas, cronómetros, cuentas y cobro
+│       │   │   ├── ViewPedidos.tsx        # Ventas y pedidos: despacho, edición, anulación
+│       │   │   ├── ViewJugadores.tsx      # Registro y gestión de jugadores
+│       │   │   ├── ViewInventario.tsx     # Productos, categorías, proveedores, surtido y kardex
+│       │   │   ├── ViewCaja.tsx           # Turno, egresos, calculadora de billetes, arqueo y tirilla 80 mm
+│       │   │   ├── ViewTorneos.tsx        # Grupos, llaves y partidas (diseño)
+│       │   │   ├── ViewReportes.tsx       # KPIs, gráficas, cierres y exportación
+│       │   │   └── ViewConfiguracion.tsx  # Club, tarifas, personal/roles/PIN y copias de seguridad
+│       │   ├── drawers/DrawerPedidos.tsx  # POS lateral de venta en barra / comandas
+│       │   ├── modals/ModalPIN.tsx        # Login/bloqueo por PIN con selector Usuario Común / Administrador
+│       │   ├── ui/CalendarioSelector.tsx  # Calendario multi-modo (día, rango, mes, año)
+│       │   └── icons/BilliardTableIcon.tsx
+│       └── lib/api.ts                     # Cliente HTTP hacia la API (NEXT_PUBLIC_API_URL)
 │
-├── Documentacion/                       # Archivos de requerimientos y mockups originales
-│   ├── mockup_entorno1.html             # Diseño PC de Control
-│   ├── mockup_entorno2_mesa.html        # Diseño Tablet de Mesa
-│   ├── mockup_entorno3_tv.html          # Diseño Pantalla Smart TV
-│   └── Requerimientos_Sistema_Billar.xlsx # Especificaciones de negocio
-│
-├── database/migrations/                 # Scripts SQL para PostgreSQL local
-│   └── 001_initial_schema.sql           # Esquema versión 1.0.0 (Tablas, Índices y Seeds)
-│
-├── supabase/migrations/                 # Migraciones listas para migración futura a Supabase
-│   └── 20261109000000_initial_schema.sql
-│
-├── iniciar.bat                          # Script de arranque automático en 1 clic para Windows
-├── EJECUCION.md                         # Guía paso a paso de instalación y configuración
-└── README.md                            # Documentación general del sistema
+├── database/migrations/
+│   ├── 001_initial_schema.sql             # Esquema base v1.0.0 (13 tablas, índices y semillas)
+│   └── 002_actualizacion_completa.sql     # Clientes, proveedores, métodos de pago, roles/permisos, config del club y backups
+├── supabase/migrations/20261109000000_initial_schema.sql
+├── docs/estado_actual.md                  # Estado actual detallado del proyecto
+├── Documentacion/                         # Mockups HTML y requerimientos originales
+├── iniciar.bat                            # Arranque en 1 clic (backend + frontend + navegador)
+├── EJECUCION.md                           # Guía de instalación y ejecución
+└── README.md
 ```
 
 ---
 
-## 🗄️ 4. Modelo de Base de Datos (Versión 1.0.0)
+## 🧩 4. Módulos del Entorno 1
 
-La base de datos `Billard` cuenta con **13 tablas relacionales** organizadas por módulos:
-
-1. **`versiones_bd`**: Registro de control de versiones y migraciones aplicadas.
-2. **`usuarios`**: Personal del local (Administrador, Cajero, Mesero) con PIN numérico de acceso rápido.
-3. **`mesas`**: Catálogo de mesas con su tipo (`tres_bandas`, `pool`, `libre`), tarifa horaria, estado (`disponible`, `en_juego`, etc.) y estado de luz.
-4. **`sesiones_mesa`**: Tiempos de juego, minutos transcurridos, tarifas aplicadas y totales liquidados.
-5. **`jugadores_sesion`**: Nombres de jugadores asignados y puntuación de carambolas en tiempo real.
-6. **`categorias_producto`**: Clasificación del bar (Cervezas, Licores, Bebidas, Snacks, Cocina).
-7. **`productos`**: Catálogo de inventario con precios de venta, costos y niveles de stock mínimo.
-8. **`pedidos`**: Órdenes de consumo solicitadas (desde la mesa, barra o caja).
-9. **`detalle_pedidos`**: Ítems solicitados con cantidad, precio unitario y notas de preparación.
-10. **`turnos_caja`**: Control de apertura con base en efectivo, ventas discriminadas y arqueo con descuadre.
-11. **`movimientos_caja`**: Registro de ingresos, ventas por método de pago y gastos/egresos del turno.
-12. **`movimientos_inventario`**: Kardex de entradas, ventas y mermas.
-13. **`alertas_mesa`**: Timbre en vivo para llamados de mesero o solicitud de cuenta.
+| Módulo (Sidebar) | Vista | Permiso | Descripción |
+| :--- | :--- | :--- | :--- |
+| Mapa de mesas | `ViewMesas.tsx` | `mesas` | Abrir mesa (Tiempo Libre / Prepago), agregar cuentas por jugador, cronómetro en formato horas+min, cobro con calculadora de billetes acumulativa y "pasar a cuenta". |
+| Ventas y pedidos | `ViewPedidos.tsx` | `pedidos` | Lista de pedidos, cambio de estado, edición y anulación con motivo. |
+| Jugadores | `ViewJugadores.tsx` | `jugadores` | CRUD de clientes con código automático `#J-XXX` y referencia para diferenciar homónimos. |
+| Inventario del bar | `ViewInventario.tsx` | `inventario` | Productos, categorías, proveedores, surtido con kardex, reversión de movimientos y egreso automático en caja. |
+| Caja y arqueo | `ViewCaja.tsx` | `caja` | Apertura obligatoria, egresos, arqueo bloqueado si hay cuentas pendientes, cierre con tirilla 80 mm y cierre de sesión automático. |
+| Torneos | `ViewTorneos.tsx` | `torneos` | Grupos, llaves y partidas en vivo (diseño, sin conexión a BD). |
+| Reportes | `ViewReportes.tsx` | `reportes` | KPIs, gráfica Mesas vs Barra, modal de cierres, calendario multi-modo y exportación con diseño. |
+| Ajustes y tarifas | `ViewConfiguracion.tsx` | `configuracion` | Datos del club, tarifas, reglas de tiempo, personal (roles, permisos, PIN) y copias de seguridad. |
 
 ---
 
-## 🗺️ 5. Hoja de Ruta (Roadmap)
+## 🔐 5. Sesión, Roles y Permisos
 
-- [x] **Fase 1: Base de Datos y Entorno Local**
-  - [x] Creación del esquema relacional en PostgreSQL local (`Billard`).
-  - [x] Tabla de versionamiento (`versiones_bd`).
-  - [x] Poblado de datos semilla (5 mesas, categorías y productos iniciales).
-- [x] **Fase 2: Núcleo Backend y Conexión**
-  - [x] Endpoints de mesas, cronómetros y sesiones en FastAPI.
-  - [x] Endpoints de pedidos, inventario, caja y alertas.
-  - [x] Endpoint centralizado `GET /api/stats-sidebar` para badges en tiempo real.
-- [x] **Fase 3: Entorno 1 (Diseño Idéntico al Mockup HTML - Paleta Groza)**
-  - [x] Implementación exacta de la paleta "Groza" (#12141F, #232739, #383E5C, #4F5580, #7B81A8, #1FA37A, #E0535F, #D99A1E).
-  - [x] Tipografías oficiales cargadas: `Inter` y `JetBrains Mono` para dígitos de cronómetros y precios.
-  - [x] Barra lateral idéntica (`.sidebar`, `.brand`, `.logo`, `.nav`, `.user-box`).
-  - [x] Cabecera idéntica (`.topbar`, `.status`, `.dot`, `.alert-banner`).
-  - [x] Módulo Mapa de Mesas (`.kpis`, `.toolbar`, `.tabs`, `.card.busy`, `.card.free`, `.card.warn`, `.c-num`, `.timer`, `.hw`, `.chip`, `.players`, `.bill`, `.c-foot`).
-  - [x] Tarjetas de mesa compactas y optimizadas con icono SVG personalizado de billar (`BilliardTableIcon`).
-  - [x] Eliminado control de luz del entorno 1 y simplificada la gestión de jugadores (exclusivo para imputación y división de cuentas).
-  - [x] Modal de apertura y modal de liquidación/cobro (`#mOpen` y `#mPay`) calcados exactamente del diseño de `mockup_entorno1.html`.
-  - [x] Drawer lateral de catálogo de productos y comanda.
-- [ ] **Fase 4: Perfeccionamiento del Módulo de Mapa de Mesas**
-  - [ ] Sincronización de pausas de cronómetro en base de datos.
-  - [ ] Traslado de cuenta entre mesas (ej. de Mesa 1 a Mesa 3).
-  - [ ] División de cuenta (Split Bill) por jugador individual.
-- [ ] **Fase 5: Entorno 2 (Tablet Kiosco de Mesa)**
-  - [ ] Interfaz táctil de 14" para cliente.
-  - [ ] Marcador táctil de carambolas y pedido directo a barra.
-- [ ] **Fase 6: Entorno 3 (Smart TV)**
-  - [ ] Tablero gigante para TV HDMI con actualización en vivo.
-- [ ] **Fase 7: Migración a Supabase y Empaquetado de App**
-  - [ ] Habilitar Supabase Realtime para WebSockets en la nube.
-  - [ ] Empaquetado de la PC de control con Tauri/Electron.
+* **Inicio de sesión por PIN** (`ModalPIN.tsx` → `POST /api/configuracion/validar-pin`): el usuario elige **Usuario Común** o **Administrador** y digita su PIN de **4 dígitos**.
+* **PIN único**: el backend rechaza crear/editar un usuario con un PIN ya asignado a otro (`"Ese PIN ya está asignado a …"`) y exige exactamente 4 dígitos numéricos.
+* **Roles**: `admin` (todos los permisos) y `comun` (permisos configurables). La BD también acepta `cajero` y `mesero` por compatibilidad.
+* **Permisos por defecto** (`PERMISOS_COMUN_DEFAULT` en `configuracion.py`):
+  * Acciones: `crear` ✅, `editar` ❌, `eliminar` ❌.
+  * Módulos: `mesas`, `pedidos`, `jugadores`, `caja`, `torneos` ✅ · `inventario`, `reportes`, `configuracion` ❌.
+* **Protecciones**: no se puede eliminar ni degradar al último administrador activo; no se elimina un usuario con turnos/movimientos asociados.
+* **Persistencia de sesión**: al cerrar sesión y recargar, la terminal vuelve a pedir PIN (no restaura la sesión anterior) y no se muestra contenido antes del bloqueo.
+* **Fondo del login**: blanco con el logo del local repetido en diagonal y desvanecido.
+
+---
+
+## 💾 6. Copias de Seguridad
+
+Ubicadas en **Ajustes y tarifas** (botón junto a "Guardar cambios").
+
+* **Configuración** (`configuracion_backups`): habilitar/deshabilitar y frecuencia:
+  * `diario` a una hora (`hora_ejecucion`, `HH:MM`).
+  * `semanal` en un día (`dia_semana`, 0 = Lunes … 6 = Domingo).
+  * `mensual` (una vez, `dia_mes_1`) o `quincenal` (dos veces al mes, `dia_mes_1` y `dia_mes_2`).
+* **Ejecución automática**: `main.py` revisa cada minuto (`verificar_y_ejecutar_backup_automatico`) y crea la copia si corresponde (máximo una por día programado).
+* **Ejecución manual**: `POST /api/backups/ejecutar`.
+* **Contenido**: guarda en `copias_seguridad` (JSONB) las tablas `configuracion_club`, `usuarios`, `mesas`, `sesiones_mesa`, `clientes`, `categorias_producto`, `productos`, `pedidos`, `detalle_pedidos`, `turnos_caja`, `movimientos_caja`, `movimientos_inventario`, con resumen de registros por tabla y tamaño en KB.
+* **Tarjeta de última copia**: muestra fecha, hora, tipo y resumen; el modal de detalle permite ver los registros guardados y descargar el JSON.
+
+---
+
+## 🌐 7. API REST (prefijo `/api`)
+
+| Recurso | Endpoints |
+| :--- | :--- |
+| General | `GET /` · `GET /api/stats-sidebar` |
+| Mesas | `GET /mesas` · `POST /mesas/{id}/abrir` · `POST /mesas/{id}/cuentas` · `DELETE /mesas/{id}/cuentas/{nombre}` · `POST /mesas/{id}/cerrar` · `POST /mesas/jugador/{id}/carambola` · `POST /mesas/{id}/luz` |
+| Pedidos | `GET /pedidos` · `POST /pedidos` · `POST /pedidos/cargo-tiempo` · `PATCH /pedidos/{id}/estado` · `PUT /pedidos/{id}` · `DELETE /pedidos/{id}` |
+| Productos | `GET/POST /productos` · `PUT/DELETE /productos/{id}` · `POST /productos/{id}/stock` · `GET /productos/movimientos` · `POST /productos/movimientos/{id}/revertir` · `GET/POST /productos/categorias` · `PUT/DELETE /productos/categorias/{id}` · `GET/POST /productos/proveedores` · `PUT/DELETE /productos/proveedores/{id}` |
+| Caja | `GET /caja/turno-activo` · `POST /caja/abrir` · `POST /caja/cerrar` · `POST /caja/movimiento` |
+| Clientes | `GET/POST /clientes` · `PUT/DELETE /clientes/{id}` |
+| Métodos de pago | `GET /metodos-pago` |
+| Alertas | `GET /alertas/activas` · `POST /alertas/{id}/atender` |
+| Reportes | `GET /reportes/resumen` · `GET /reportes/cierres` |
+| Configuración | `GET/PUT /configuracion` · `POST /configuracion/usuarios` · `PUT/DELETE /configuracion/usuarios/{id}` · `POST /configuracion/validar-pin` |
+| Backups | `GET /backups` · `PUT /backups/config` · `POST /backups/ejecutar` · `GET /backups/{id}/detalle` · `GET /backups/{id}/descargar` |
+
+Documentación interactiva: http://localhost:8000/docs
+
+---
+
+## 🗄️ 8. Modelo de Base de Datos (19 tablas)
+
+**Migración 001 (v1.0.0):**
+1. `versiones_bd` — control de migraciones aplicadas.
+2. `usuarios` — personal, PIN de acceso, rol, `genero` y `permisos` (JSONB, añadidos en 002).
+3. `mesas` — tipo (`tres_bandas`, `pool`, `libre`), tarifa, estado y luz.
+4. `sesiones_mesa` — tiempos de juego, tarifas aplicadas y totales.
+5. `jugadores_sesion` — jugadores/cuentas por mesa y carambolas.
+6. `categorias_producto` — clasificación del bar.
+7. `productos` — catálogo, precios, costos, stock mínimo y `proveedor` (002).
+8. `pedidos` — órdenes; en 002 se añaden `deportista`, `metodo_pago`, `monto_recibido`, `cambio`, `motivo_anulacion` y estado `anulado`.
+9. `detalle_pedidos` — ítems del pedido.
+10. `turnos_caja` — apertura, ventas por método y arqueo.
+11. `movimientos_caja` — ingresos, ventas y egresos del turno.
+12. `movimientos_inventario` — kardex; en 002 se añaden costos, método de pago, `registrar_egreso` y `movimiento_caja_id`.
+13. `alertas_mesa` — llamados de mesa.
+
+**Migración 002:**
+
+14. `clientes` — jugadores con `codigo`, `apodo`, `referencia`, `telefono`, `visitas`, `activo`.
+15. `proveedores` — proveedores del inventario.
+16. `metodos_pago` — semillas `efectivo` y `transferencia`.
+17. `configuracion_club` — fila única: tarifas Tres Bandas/Pool, fracción mínima, minutos de gracia, nombre, NIT, dirección y mensaje del ticket.
+18. `configuracion_backups` — fila única: programación de copias.
+19. `copias_seguridad` — copias guardadas (resumen + contenido JSONB).
+
+---
+
+## 🗺️ 9. Hoja de Ruta
+
+- [x] **Fase 1: Base de datos local** — esquema 001, versionado y semillas.
+- [x] **Fase 2: Núcleo backend** — mesas, pedidos, inventario, caja, alertas y `stats-sidebar`.
+- [x] **Fase 3: Diseño del Entorno 1** — paleta, tipografías, sidebar, topbar y modales unificados.
+- [x] **Fase 4: Mapa de mesas y POS** — cuentas jugador/mesa unificadas, formato horas+min, cobro con "pasar a cuenta" y billetes acumulativos.
+- [x] **Fase 5: Jugadores** — CRUD con código `#J-XXX` y referencia.
+- [x] **Fase 6: Inventario** — modales unificados, proveedores, surtido con kardex y egreso automático en caja.
+- [x] **Fase 7: Caja** — bloqueo de arqueo con pendientes, cierre de sesión automático y tirilla.
+- [x] **Fase 8: Reportes** — endpoints reales, cierres, calendario multi-modo y exportación.
+- [x] **Fase 9: Ajustes y administración** — configuración real, roles/permisos, login PIN seguro, backups y migración 002.
+- [ ] **Fase 10: Torneos** — conectar a la base de datos.
+- [ ] **Fase 11: Entorno 2** — tablet Kiosco de mesa.
+- [ ] **Fase 12: Entorno 3** — Smart TV.
+- [ ] **Fase 13: Supabase y empaquetado** — Realtime y Tauri/Electron.

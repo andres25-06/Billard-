@@ -143,6 +143,6 @@ CREATE TABLE IF NOT EXISTS copias_seguridad (
 );
 
 -- 8. REGISTRO DE VERSIÓN DE MIGRACIÓN
-INSERT INTO versiones_bd (version, descripcion)
-SELECT '002', 'Actualización completa: roles, permisos, configuración del club, backups, clientes, proveedores y métodos de pago'
+INSERT INTO versiones_bd (version, nombre, descripcion)
+SELECT '002', 'Actualización Completa - Ajustes, Roles y Backups', 'Actualización completa: roles, permisos, configuración del club, backups, clientes, proveedores y métodos de pago'
 WHERE NOT EXISTS (SELECT 1 FROM versiones_bd WHERE version = '002');

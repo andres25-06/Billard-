@@ -177,7 +177,7 @@ export default function ViewCaja({ activo = true, onIrAModulo, onArqueoCompletad
       setTurno(data.turno || null);
       return (data.turno || null) as TurnoActivo | null;
     } catch (e) {
-      console.error('Error al cargar turno de caja:', e);
+      console.warn('No se pudo conectar con el backend al cargar turno de caja:', e);
       return null;
     } finally {
       setCargando(false);

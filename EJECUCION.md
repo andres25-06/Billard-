@@ -1,6 +1,6 @@
 # 🚀 Guía de Instalación, Configuración y Ejecución
 
-Esta guía detalla los pasos para levantar el sistema **Billar Chamo** en cualquier equipo con Windows de forma local.
+Esta guía detalla los pasos para levantar el sistema **El Encuentro Tocano** en cualquier equipo con Windows de forma local.
 
 ---
 
@@ -41,6 +41,20 @@ Para aplicar todas las tablas (13 tablas), triggers y datos semilla de mesas y p
 $env:PGPASSWORD='123'
 & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -p 5432 -d Billard -f "C:\Users\eider\Documents\Billard-\database\migrations\001_initial_schema.sql"
 ```
+
+### Ejecutar la migración 002 (actualización completa):
+Agrega clientes, proveedores, métodos de pago, roles/permisos de usuarios, configuración del club y copias de seguridad (quedan 19 tablas). Es idempotente: se puede correr sobre una base existente.
+
+```powershell
+$env:PGPASSWORD='123'
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -p 5432 -d Billard -f "C:\Users\eider\Documents\Billard-\database\migrations\002_actualizacion_completa.sql"
+```
+
+> El backend también crea automáticamente las tablas de configuración y backups si no existen al usarse.
+
+### Acceso inicial
+* La semilla de 001 crea al administrador **Andrés Ardila**. El PIN es de **4 dígitos** y único por usuario; se cambia en **Ajustes y tarifas → Personal**.
+* En la pantalla de bloqueo elige **Usuario Común** o **Administrador** y digita el PIN.
 
 ---
 
@@ -126,6 +140,11 @@ npm run dev:frontend
      py -m venv .venv
      .\.venv\Scripts\pip install -r requirements.txt
      ```
-3. **Puerto 3000 o 8000 ocupado**:
+3. **Aviso `Failed to fetch` en el navegador**:
+   * El frontend no logra conectar con el backend en `http://localhost:8000`. Verifica que la ventana "Billard Backend (FastAPI)" esté abierta y sin errores, o inícialo manualmente (Opción B, paso 1).
+   * Comprobar el puerto: `netstat -ano | findstr :8000`.
+4. **Copias de seguridad automáticas no se ejecutan**:
+   * Deben estar habilitadas en **Ajustes y tarifas → Copias de seguridad** y el backend debe estar corriendo a la hora programada (la revisión se hace cada minuto).
+5. **Puerto 3000 o 8000 ocupado**:
    * Puedes cambiar el puerto del backend modificando `PORT=8001` en `backend/.env`.
    * En el frontend puedes iniciarlo en otro puerto con: `npx next dev -p 3001`.
