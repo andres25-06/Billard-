@@ -1,4 +1,4 @@
-import KioscoMesa from '@/components/kiosco/KioscoMesa';
+import KioscoMesa from '@/components/jugadores/KioscoMesa';
 
 export const metadata = {
   title: 'El Encuentro Tocano · Tablet de Mesa',

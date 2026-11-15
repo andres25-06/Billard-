@@ -1,19 +1,19 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import Sidebar, { ModuloId, SidebarStats } from '@/components/layout/Sidebar';
-import Topbar from '@/components/layout/Topbar';
-import ModalPIN, { TicketCierreResumen } from '@/components/modals/ModalPIN';
-import DrawerPedidos, { Producto, Categoria } from '@/components/drawers/DrawerPedidos';
+import Sidebar, { ModuloId, SidebarStats } from '@/components/dueno/layout/Sidebar';
+import Topbar from '@/components/dueno/layout/Topbar';
+import ModalPIN, { TicketCierreResumen } from '@/components/dueno/modals/ModalPIN';
+import DrawerPedidos, { Producto, Categoria } from '@/components/dueno/drawers/DrawerPedidos';
 
-import ViewMesas, { Mesa } from '@/components/views/ViewMesas';
-import ViewPedidos from '@/components/views/ViewPedidos';
-import ViewJugadores from '@/components/views/ViewJugadores';
-import ViewInventario from '@/components/views/ViewInventario';
-import ViewCaja from '@/components/views/ViewCaja';
-import ViewTorneos from '@/components/views/ViewTorneos';
-import ViewReportes from '@/components/views/ViewReportes';
-import ViewConfiguracion from '@/components/views/ViewConfiguracion';
+import ViewMesas, { Mesa } from '@/components/dueno/views/ViewMesas';
+import ViewPedidos from '@/components/dueno/views/ViewPedidos';
+import ViewJugadores from '@/components/dueno/views/ViewJugadores';
+import ViewInventario from '@/components/dueno/views/ViewInventario';
+import ViewCaja from '@/components/dueno/views/ViewCaja';
+import ViewTorneos from '@/components/campeonatos/ViewTorneos';
+import ViewReportes from '@/components/dueno/views/ViewReportes';
+import ViewConfiguracion from '@/components/dueno/views/ViewConfiguracion';
 
 import {
   fetchMesas,

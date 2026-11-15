@@ -29,8 +29,8 @@ import {
   cerrarTurnoCaja,
   registrarMovimientoCaja,
 } from '@/lib/api';
-import type { ModuloId } from '@/components/layout/Sidebar';
-import type { TicketCierreResumen } from '@/components/modals/ModalPIN';
+import type { ModuloId } from '@/components/dueno/layout/Sidebar';
+import type { TicketCierreResumen } from '@/components/dueno/modals/ModalPIN';
 
 interface Movimiento {
   id: string;
