@@ -1,10 +1,14 @@
 # Estado Actual del Proyecto · El Encuentro Tocano
 **Fecha:** 2026-11-15  
-**Último commit base:** `e805755` — feat(config): ajustes reales, roles y permisos, login PIN seguro, backups y migración 002
+**Último commit base:** `b5749ab` — feat(jugadores): completar kiosco de mesa, marcador, repeticion, cuenta y sincronizacion con caja
 
 ---
 
 ## 1. Módulos implementados (conectados a PostgreSQL)
+
+### Arquitectura modular (3 entornos)
+- Backend organizado en `backend/app/api/` por entorno: `dueno/`, `jugadores/` y `campeonatos/`.
+- Frontend organizado en `frontend/src/components/` por entorno: `dueno/`, `jugadores/` y `campeonatos/`.
 
 ### Sesión y seguridad (`page.tsx`, `ModalPIN.tsx`, `Sidebar.tsx`)
 - Terminal bloqueada al cargar: no se muestra contenido antes del modal de PIN.
@@ -40,14 +44,22 @@
 - Protección del último administrador activo y de usuarios con historial.
 - **Copias de seguridad**: activar/desactivar, frecuencia diaria / semanal / mensual / quincenal con hora y días, ejecución manual, tarjeta de última copia y modal con el detalle de lo respaldado y descarga en JSON. Revisión automática cada minuto desde `main.py`.
 
+### Entorno 2 · Tablet de Mesa (`/mesa/[numero]`, `KioscoMesa.tsx`, `CamaraRetrasada.tsx`, `kiosco.py`)
+- Marcador por sets (`partidas_mesa`, `jugadores_partida`) para 2, 3 o 4 jugadores con meta configurable y tarjetas adaptables (compactas cuando hay 3 o 4 jugadores).
+- Anotación rápida tocando la tarjeta del jugador con el turno o usando los botones `+1`, `-1`, `+2`, `+3`, `+4`, `+5`; cálculo automático de **Entradas**, **Promedio** y **Mayor** tacada.
+- Repetición en vivo con 5 segundos de retraso y modo pantalla completa (`CamaraRetrasada.tsx`).
+- Panel lateral **Ver cuenta** con desglose de consumos y botón **Pedir la cuenta** (alerta a caja con sonido de timbre en `Topbar.tsx` y pausa la mesa con pantalla azul de bienvenida y estrellas cayendo).
+- Cronómetro sincronizado al segundo con **Mapa de mesas** (`segundos_transcurridos`) y `ACUMULADO` calculado por minutos completos.
+- Los jugadores y puntos del set activo se reflejan en el panel derecho de `ViewMesas.tsx`.
+
 ### Pendiente de conectar
 - **Torneos (`ViewTorneos.tsx`)**: solo diseño (grupos, llaves y partidas en vivo).
 
 ---
 
 ## 2. Estado de la Base de Datos `Billard`
-- **19 tablas** en `public`: `alertas_mesa`, `categorias_producto`, `clientes`, `configuracion_backups`, `configuracion_club`, `copias_seguridad`, `detalle_pedidos`, `jugadores_sesion`, `mesas`, `metodos_pago`, `movimientos_caja`, `movimientos_inventario`, `pedidos`, `productos`, `proveedores`, `sesiones_mesa`, `turnos_caja`, `usuarios`, `versiones_bd`.
-- Migraciones: `001_initial_schema.sql` (v1.0.0) y `002_actualizacion_completa.sql` (idempotente; se puede ejecutar sobre una BD existente).
+- **21 tablas** en `public`: `alertas_mesa`, `categorias_producto`, `clientes`, `configuracion_backups`, `configuracion_club`, `copias_seguridad`, `detalle_pedidos`, `jugadores_partida`, `jugadores_sesion`, `mesas`, `metodos_pago`, `movimientos_caja`, `movimientos_inventario`, `partidas_mesa`, `pedidos`, `productos`, `proveedores`, `sesiones_mesa`, `turnos_caja`, `usuarios`, `versiones_bd`.
+- Migraciones: `001_initial_schema.sql` (v1.0.0), `002_actualizacion_completa.sql` y `003_kiosco_mesa.sql` (idempotentes; se pueden ejecutar sobre una BD existente).
   - En la BD actual `versiones_bd` solo registra `1.0.0` (las tablas de 002 fueron creadas por el backend al arrancar). Al ejecutar el script 002 se registrará la versión `002`.
   - Se corrigió el `INSERT` de `versiones_bd` en 002 para incluir la columna obligatoria `nombre`.
 - Usuarios actuales:
@@ -68,4 +80,4 @@
 ## 4. Próximos pasos sugeridos
 1. Definir y construir la vista del **usuario común** (permisos aplicados en cada acción crear/editar/eliminar).
 2. Conectar **Torneos** a PostgreSQL.
-3. Entorno 2 (tablet Kiosco) y Entorno 3 (Smart TV).
+3. Entorno 3 (Smart TV).

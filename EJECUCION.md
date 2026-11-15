@@ -50,7 +50,16 @@ $env:PGPASSWORD='123'
 & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -p 5432 -d Billard -f "C:\Users\eider\Documents\Billard-\database\migrations\002_actualizacion_completa.sql"
 ```
 
-> El backend también crea automáticamente las tablas de configuración y backups si no existen al usarse.
+### Ejecutar la migración 003 (Entorno 2 · Tablet de mesa):
+Agrega `partidas_mesa` y `jugadores_partida` para el marcador de la tablet (quedan 21 tablas).
+
+```powershell
+$env:PGPASSWORD='123'
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -p 5432 -d Billard -f "C:\Users\eider\Documents\Billard-\database\migrations\003_kiosco_mesa.sql"
+```
+
+> El backend también crea automáticamente las tablas de configuración, backups y kiosco si no existen al usarse.
+> Para abrir la tablet de una mesa en el navegador o tablet local, accede a `http://localhost:3000/mesa/1` (cambia `1` por el número de mesa).
 
 ### Acceso inicial
 * La semilla de 001 crea al administrador **Andrés Ardila**. El PIN es de **4 dígitos** y único por usuario; se cambia en **Ajustes y tarifas → Personal**.

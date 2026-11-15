@@ -20,8 +20,8 @@ Digitalizar y automatizar las operaciones del club a través de **3 entornos sin
    * Apertura, movimientos, arqueo y cierre de turnos de caja (Efectivo / Transferencia).
    * Reportes reales con calendario multi-modo y exportación.
    * Ajustes del club, tarifas, personal con roles/permisos y PIN, y copias de seguridad.
-2. **Entorno 2 · Monitor Táctil de 14" en Cada Mesa (Modo Kiosco)** — ⏳ *Pendiente*
-   * Tiempo y costo acumulado, marcador de carambolas, catálogo para pedir a barra, botón "Llamar al Mesero" / "Pedir la Cuenta".
+2. **Entorno 2 · Monitor Táctil de 14" en Cada Mesa (`/mesa/[numero]`, Modo Kiosco)** — ✅ *Implementado*
+   * Tiempo sincronizado con caja y acumulado por minuto, marcador por sets (2 a 4 jugadores) con entradas/promedio/mayor, repetición con 5 s de retraso, ver/pedir la cuenta con pausa de mesa y llamado al mesero con timbre.
 3. **Entorno 3 · Smart TV (Marcadores Deportivos)** — ⏳ *Pendiente*
    * Estado de todas las mesas, marcadores de torneo y espacio publicitario.
 
@@ -53,16 +53,20 @@ Billard-/
 │   ├── .venv/                             # Entorno virtual Python
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── mesas.py                   # Apertura/cierre, cuentas por mesa/jugador, carambolas, luz
-│   │   │   ├── pedidos.py                 # Pedidos, cargo de tiempo, estados, edición y anulación
-│   │   │   ├── productos.py               # Categorías, proveedores, productos, stock y kardex (revertir)
-│   │   │   ├── caja.py                    # Turno activo, apertura, movimientos y cierre/arqueo
-│   │   │   ├── clientes.py                # CRUD de jugadores con código #J-XXX y referencia
-│   │   │   ├── metodos_pago.py            # Catálogo de métodos de pago
-│   │   │   ├── alertas.py                 # Llamados de mesa activos y atención
-│   │   │   ├── reportes.py                # Resumen de ventas y cierres de caja por rango
-│   │   │   ├── configuracion.py           # Ajustes del club, tarifas, usuarios, roles, permisos y PIN
-│   │   │   └── backups.py                 # Configuración, ejecución, detalle y descarga de copias de seguridad
+│   │   │   ├── dueno/                     # Entorno 1 (Caja y Administración)
+│   │   │   │   ├── mesas.py               # Apertura/cierre, cuentas por mesa/jugador, carambolas, luz
+│   │   │   │   ├── pedidos.py             # Pedidos, cargo de tiempo, estados, edición y anulación
+│   │   │   │   ├── productos.py           # Categorías, proveedores, productos, stock y kardex (revertir)
+│   │   │   │   ├── caja.py                # Turno activo, apertura, movimientos y cierre/arqueo
+│   │   │   │   ├── clientes.py            # CRUD de jugadores con código #J-XXX y referencia
+│   │   │   │   ├── metodos_pago.py        # Catálogo de métodos de pago
+│   │   │   │   ├── alertas.py             # Llamados de mesa activos y atención
+│   │   │   │   ├── reportes.py            # Resumen de ventas y cierres de caja por rango
+│   │   │   │   ├── configuracion.py       # Ajustes del club, tarifas, usuarios, roles, permisos y PIN
+│   │   │   │   └── backups.py             # Configuración, ejecución, detalle y descarga de copias de seguridad
+│   │   │   ├── jugadores/
+│   │   │   │   └── kiosco.py              # Entorno 2: marcador por sets, tacadas, entradas/promedio y solicitudes
+│   │   │   └── campeonatos/               # Entorno 3 (reservado para Torneos / Smart TV)
 │   │   └── core/
 │   │       ├── config.py                  # Variables de entorno (.env)
 │   │       └── database.py                # Pool de conexiones y context manager get_db()
@@ -77,29 +81,21 @@ Billard-/
 │       ├── app/
 │       │   ├── globals.css                # Tipografía Urbanist/JetBrains Mono y paleta (#28353E, #184A35, #EDF2F7)
 │       │   ├── layout.tsx                 # Layout raíz y fuentes
-│       │   └── page.tsx                   # Entorno 1: sesión, bloqueo PIN, apertura de caja y navegación por módulos
+│       │   ├── page.tsx                   # Entorno 1: sesión, bloqueo PIN, apertura de caja y navegación por módulos
+│       │   └── mesa/[numero]/page.tsx     # Entorno 2: ruta de la tablet Kiosco por número de mesa
 │       ├── components/
-│       │   ├── layout/
-│       │   │   ├── Sidebar.tsx            # Menú lateral filtrado por permisos, usuario activo y cerrar sesión
-│       │   │   └── Topbar.tsx             # Cabecera con estado de caja, alertas y acceso a Barra
-│       │   ├── views/
-│       │   │   ├── ViewMesas.tsx          # Mapa de mesas, cronómetros, cuentas y cobro
-│       │   │   ├── ViewPedidos.tsx        # Ventas y pedidos: despacho, edición, anulación
-│       │   │   ├── ViewJugadores.tsx      # Registro y gestión de jugadores
-│       │   │   ├── ViewInventario.tsx     # Productos, categorías, proveedores, surtido y kardex
-│       │   │   ├── ViewCaja.tsx           # Turno, egresos, calculadora de billetes, arqueo y tirilla 80 mm
-│       │   │   ├── ViewTorneos.tsx        # Grupos, llaves y partidas (diseño)
-│       │   │   ├── ViewReportes.tsx       # KPIs, gráficas, cierres y exportación
-│       │   │   └── ViewConfiguracion.tsx  # Club, tarifas, personal/roles/PIN y copias de seguridad
-│       │   ├── drawers/DrawerPedidos.tsx  # POS lateral de venta en barra / comandas
-│       │   ├── modals/ModalPIN.tsx        # Login/bloqueo por PIN con selector Usuario Común / Administrador
-│       │   ├── ui/CalendarioSelector.tsx  # Calendario multi-modo (día, rango, mes, año)
+│       │   ├── dueno/                     # Entorno 1 (layout, views, drawers, modals, ui)
+│       │   ├── jugadores/                 # Entorno 2 (KioscoMesa.tsx, CamaraRetrasada.tsx)
+│       │   ├── campeonatos/               # Entorno 3 (ViewTorneos.tsx)
 │       │   └── icons/BilliardTableIcon.tsx
-│       └── lib/api.ts                     # Cliente HTTP hacia la API (NEXT_PUBLIC_API_URL)
+│       └── lib/
+│           ├── api.ts                     # Cliente HTTP hacia la API (NEXT_PUBLIC_API_URL)
+│           └── timbre.ts                  # Sonido de timbre para notificaciones en Topbar
 │
 ├── database/migrations/
 │   ├── 001_initial_schema.sql             # Esquema base v1.0.0 (13 tablas, índices y semillas)
-│   └── 002_actualizacion_completa.sql     # Clientes, proveedores, métodos de pago, roles/permisos, config del club y backups
+│   ├── 002_actualizacion_completa.sql     # Clientes, proveedores, métodos de pago, roles/permisos, config del club y backups
+│   └── 003_kiosco_mesa.sql                # Tablas partidas_mesa, jugadores_partida y tipos de alerta del kiosco
 ├── supabase/migrations/20261109000000_initial_schema.sql
 ├── docs/estado_actual.md                  # Estado actual detallado del proyecto
 ├── Documentacion/                         # Mockups HTML y requerimientos originales
@@ -169,12 +165,13 @@ Ubicadas en **Ajustes y tarifas** (botón junto a "Guardar cambios").
 | Reportes | `GET /reportes/resumen` · `GET /reportes/cierres` |
 | Configuración | `GET/PUT /configuracion` · `POST /configuracion/usuarios` · `PUT/DELETE /configuracion/usuarios/{id}` · `POST /configuracion/validar-pin` |
 | Backups | `GET /backups` · `PUT /backups/config` · `POST /backups/ejecutar` · `GET /backups/{id}/detalle` · `GET /backups/{id}/descargar` |
+| Kiosco (Entorno 2) | `GET /kiosco/mesa/{numero}` · `POST /kiosco/mesa/{numero}/partida` · `POST /kiosco/partida/{id}/tacada` · `POST /kiosco/partida/{id}/ajustar` · `POST /kiosco/partida/{id}/turno/{posicion}` · `POST /kiosco/mesa/{numero}/solicitud` |
 
 Documentación interactiva: http://localhost:8000/docs
 
 ---
 
-## 🗄️ 8. Modelo de Base de Datos (19 tablas)
+## 🗄️ 8. Modelo de Base de Datos (21 tablas)
 
 **Migración 001 (v1.0.0):**
 1. `versiones_bd` — control de migraciones aplicadas.
@@ -200,6 +197,11 @@ Documentación interactiva: http://localhost:8000/docs
 18. `configuracion_backups` — fila única: programación de copias.
 19. `copias_seguridad` — copias guardadas (resumen + contenido JSONB).
 
+**Migración 003:**
+
+20. `partidas_mesa` — sets jugados en la tablet de mesa (`numero_set`, `meta_carambolas`, `turno_posicion`, `tacada_actual`, `entrada_contada`, `estado`, `ganador_posicion`).
+21. `jugadores_partida` — jugadores de cada set con `puntos`, `entradas` y `mayor_tacada`.
+
 ---
 
 ## 🗺️ 9. Hoja de Ruta
@@ -214,6 +216,6 @@ Documentación interactiva: http://localhost:8000/docs
 - [x] **Fase 8: Reportes** — endpoints reales, cierres, calendario multi-modo y exportación.
 - [x] **Fase 9: Ajustes y administración** — configuración real, roles/permisos, login PIN seguro, backups y migración 002.
 - [ ] **Fase 10: Torneos** — conectar a la base de datos.
-- [ ] **Fase 11: Entorno 2** — tablet Kiosco de mesa.
+- [x] **Fase 11: Entorno 2** — tablet Kiosco de mesa (`/mesa/[numero]`, marcador por sets, repetición 5 s, ver/pedir cuenta y sincronización con caja).
 - [ ] **Fase 12: Entorno 3** — Smart TV.
 - [ ] **Fase 13: Supabase y empaquetado** — Realtime y Tauri/Electron.
