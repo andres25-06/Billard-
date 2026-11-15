@@ -402,7 +402,7 @@ export default function PCControlPage() {
             <ViewTorneos />
           </div>
           <div className={moduloActivo === 'reportes' ? 'block h-full' : 'hidden'}>
-            <ViewReportes />
+            <ViewReportes activo={moduloActivo === 'reportes'} />
           </div>
           <div className={moduloActivo === 'configuracion' ? 'block h-full' : 'hidden'}>
             <ViewConfiguracion />

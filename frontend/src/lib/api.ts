@@ -495,4 +495,34 @@ export async function registrarMovimientoCaja(data: {
   return res.json();
 }
 
+export async function fetchReportesResumen(params: {
+  periodo: 'hoy' | 'semana' | 'mes' | 'personalizado';
+  fecha_inicio?: string;
+  fecha_fin?: string;
+  agrupacion?: 'dias' | 'semanas' | 'meses' | 'anios';
+}) {
+  const qs = new URLSearchParams();
+  qs.set('periodo', params.periodo);
+  if (params.fecha_inicio) qs.set('fecha_inicio', params.fecha_inicio);
+  if (params.fecha_fin) qs.set('fecha_fin', params.fecha_fin);
+  if (params.agrupacion) qs.set('agrupacion', params.agrupacion);
+  const res = await fetch(`${API_BASE}/reportes/resumen?${qs.toString()}`, {
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al cargar reportes");
+  }
+  return res.json();
+}
+
+export async function fetchTodosCierresCaja() {
+  const res = await fetch(`${API_BASE}/reportes/cierres`, { cache: 'no-store' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al cargar historial de cierres");
+  }
+  return res.json();
+}
+
 
