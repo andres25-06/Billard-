@@ -21,7 +21,7 @@ interface Frame {
  * y permite abrir un modal en pantalla completa para revisar y mover el tiempo de la repetición.
  * Los cuadros se guardan solo en memoria (no se graba ni se envía nada al servidor).
  */
-export default function CamaraRetrasada() {
+export default function CamaraRetrasada({ modoTV = false }: { modoTV?: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const replayCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -188,6 +188,13 @@ export default function CamaraRetrasada() {
     return () => window.clearInterval(id);
   }, [replayAbierto, reproduciendo, replayFrames.length, velocidad]);
 
+  // Auto-iniciar en modo Smart TV
+  useEffect(() => {
+    if (!modoTV) return;
+    iniciar();
+    return () => detener();
+  }, [modoTV, iniciar, detener]);
+
   const duracionSeg = replayFrames.length > 1
     ? (replayFrames[replayFrames.length - 1].t - replayFrames[0].t) / 1000
     : 0;
@@ -197,28 +204,40 @@ export default function CamaraRetrasada() {
 
   return (
     <>
-      <div className="flex-1 min-h-0 bg-white rounded-2xl border border-slate-300 shadow-xs p-2.5 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#184A35] text-white flex items-center justify-center shadow-sm">
-              <Camera className="w-4 h-4" />
+      <div className={`flex-1 min-h-0 bg-white rounded-2xl border border-slate-300 shadow-xs flex flex-col ${modoTV ? 'p-1.5' : 'p-2.5 gap-2'}`}>
+        {!modoTV && (
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#184A35] text-white flex items-center justify-center shadow-sm">
+                <Camera className="w-4 h-4" />
+              </div>
+              <div className="flex items-baseline gap-2">
+                <h3 className="font-black text-sm text-[#28353E] leading-none">Seguimiento de tacada</h3>
+                <p className="text-[11px] font-semibold text-slate-500">· Repetición 5 s de retraso</p>
+              </div>
             </div>
-            <div className="flex items-baseline gap-2">
-              <h3 className="font-black text-sm text-[#28353E] leading-none">Seguimiento de tacada</h3>
-              <p className="text-[11px] font-semibold text-slate-500">· Repetición 5 s de retraso</p>
-            </div>
+            {activa && (
+              <span className="flex items-center gap-1.5 text-[10px] font-black tracking-widest uppercase text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-full">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" /> -5 s
+              </span>
+            )}
           </div>
-          {activa && (
-            <span className="flex items-center gap-1.5 text-[10px] font-black tracking-widest uppercase text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-full">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" /> -5 s
-            </span>
-          )}
-        </div>
+        )}
 
         <div className="relative w-full flex-1 min-h-[260px] rounded-xl overflow-hidden bg-[#28353E] border border-slate-300">
-          <video ref={videoRef} muted playsInline className="hidden" />
-          <canvas ref={canvasRef} width={ANCHO} height={ALTO} className={`w-full h-full object-cover ${activa ? '' : 'hidden'}`} />
-          {activa && cargandoBuffer < 100 && (
+          <video
+            ref={videoRef}
+            muted
+            playsInline
+            className={modoTV && activa ? 'w-full h-full object-cover' : 'hidden'}
+          />
+          <canvas
+            ref={canvasRef}
+            width={ANCHO}
+            height={ALTO}
+            className={`w-full h-full object-cover ${!modoTV && activa ? '' : 'hidden'}`}
+          />
+          {!modoTV && activa && cargandoBuffer < 100 && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#28353E]/90 text-white">
               <span className="text-xs font-bold">Preparando repetición…</span>
               <div className="w-40 h-1.5 rounded-full bg-white/20 overflow-hidden">
@@ -229,12 +248,15 @@ export default function CamaraRetrasada() {
           {!activa && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[#AAC7D5] p-4 text-center">
               <VideoOff className="w-8 h-8" />
-              <span className="text-xs font-bold">{error || 'Cámara apagada'}</span>
+              <span className="text-xs font-bold">
+                {error || (modoTV ? 'Cámara de mesa en espera de señal' : 'Cámara apagada')}
+              </span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        {!modoTV && (
+          <div className="flex items-center gap-2 shrink-0">
           {camaras.length > 1 && (
             <select
               value={camaraId}
@@ -268,7 +290,8 @@ export default function CamaraRetrasada() {
             <History className="w-4 h-4" />
             Ver repetición
           </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Modal pantalla completa para mover el tiempo de la tacada */}

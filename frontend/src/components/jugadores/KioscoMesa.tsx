@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import {
   fetchKioscoMesa, kioscoNuevaPartida, kioscoTacada, kioscoAjustar, kioscoCambiarTurno, kioscoSolicitud,
+  accionPartidaTorneo,
 } from '@/lib/api';
 import CamaraRetrasada from './CamaraRetrasada';
 
@@ -40,6 +41,21 @@ interface ConsumoMesa {
   estado: string;
   creado_el?: string;
 }
+interface PartidaCampeonato {
+  id: string;
+  fase: string;
+  ronda_label: string;
+  mesa_numero: number | null;
+  jugador1_nombre: string;
+  jugador2_nombre: string;
+  puntos1: number;
+  puntos2: number;
+  meta1: number;
+  meta2: number;
+  meta_carambolas: number;
+  estado: 'pendiente' | 'en_juego' | 'finalizada';
+  ganador_nombre: string | null;
+}
 interface EstadoMesa {
   mesa: {
     id: string; numero: number; nombre: string; tipo: string;
@@ -53,6 +69,11 @@ interface EstadoMesa {
   sets: Array<{ numero_set: number; ganador: string | null }>;
   solicitudes: Solicitud[];
   consumos?: ConsumoMesa[];
+  campeonato?: {
+    torneo: { id: string; nombre: string; modalidad: string; meta_carambolas: number };
+    partida_en_juego: PartidaCampeonato | null;
+    partidas_pendientes: PartidaCampeonato[];
+  } | null;
 }
 
 const COP = (v: number) => '$' + Math.round(v).toLocaleString('es-CO');
@@ -202,6 +223,209 @@ export default function KioscoMesa({ numero }: { numero: number }) {
           <p className="text-sm font-bold text-slate-500">Cargando mesa {numero}…</p>
         )}
       </Centro>
+    );
+  }
+
+  const campeonato = estado?.campeonato || null;
+  const partidaCamp = campeonato?.partida_en_juego || null;
+  const pendientesCamp = campeonato?.partidas_pendientes || [];
+  const modoCampeonato = Boolean(campeonato && (partidaCamp || (!sesion && pendientesCamp.length > 0)));
+
+  if (modoCampeonato && campeonato) {
+    return (
+      <div className="w-full h-full flex flex-col gap-3 p-3 font-['Urbanist',sans-serif] select-none overflow-hidden"
+        style={{ background: 'radial-gradient(900px 600px at 20% 10%, #DFEBF7, transparent 70%), #DCE6F0' }}>
+        {/* Cabecera Modo Campeonato (sin tiempo ni cobro) */}
+        <div className="bg-white px-5 py-3 rounded-2xl border border-slate-300 shadow-xs flex items-center justify-between shrink-0 gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo-tocano.jpg" alt="El Encuentro Tocano" className="w-11 h-11 rounded-xl object-cover border border-slate-200" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-black text-lg text-[#28353E] leading-none">{estado.mesa.nombre}</h3>
+                <span className="text-[10px] font-black tracking-widest text-amber-800 uppercase bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-full flex items-center gap-1">
+                  <Trophy className="w-3 h-3" /> Campeonato
+                </span>
+                {errorConexion && (
+                  <span className="text-[10px] font-black uppercase text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-full">Sin conexión</span>
+                )}
+              </div>
+              <p className="text-xs font-semibold text-slate-500 mt-1">
+                {campeonato.torneo.nombre} · {partidaCamp ? partidaCamp.ronda_label : 'Partidas asignadas a esta mesa'}
+              </p>
+            </div>
+          </div>
+          <div className="px-4 py-2 rounded-xl bg-[#EDF2F7] border border-slate-300 text-right shrink-0">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">Modalidad</span>
+            <span className="text-xs font-black text-[#184A35]">Torneo Oficial · Sin tiempo</span>
+          </div>
+        </div>
+
+        {/* Contenido Modo Campeonato */}
+        {partidaCamp ? (() => {
+          const jugadoresCamp = [
+            {
+              idx: 0,
+              nombre: partidaCamp.jugador1_nombre,
+              pts: partidaCamp.puntos1,
+              meta: partidaCamp.meta1 || partidaCamp.meta_carambolas,
+              sum: 'punto1' as const,
+              res: 'restar1' as const,
+            },
+            {
+              idx: 1,
+              nombre: partidaCamp.jugador2_nombre,
+              pts: partidaCamp.puntos2,
+              meta: partidaCamp.meta2 || partidaCamp.meta_carambolas,
+              sum: 'punto2' as const,
+              res: 'restar2' as const,
+            },
+          ];
+
+          const renderJugadorCamp = (j: (typeof jugadoresCamp)[number]) => {
+            const pct = Math.min(100, (j.pts / Math.max(1, j.meta)) * 100);
+            const llego = j.pts >= j.meta;
+            return (
+              <div
+                key={j.idx}
+                className={`flex-1 min-h-0 rounded-2xl border p-4 flex flex-col justify-between transition-all ${
+                  llego
+                    ? 'bg-[#28353E] border-[#28353E] text-white shadow-xl'
+                    : 'bg-white border-slate-300 text-[#28353E] shadow-xs'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs shrink-0 ${
+                      llego ? 'bg-emerald-400 text-[#28353E]' : 'bg-[#EDF2F7] text-[#184A35]'
+                    }`}>
+                      {j.idx + 1}
+                    </span>
+                    <span className="font-black text-base truncate">{j.nombre}</span>
+                  </div>
+                  <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg border shrink-0 ${
+                    llego ? 'bg-emerald-400 text-[#28353E] border-emerald-300' : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}>
+                    Meta: {j.meta}
+                  </span>
+                </div>
+
+                <div className="text-center my-auto min-h-0">
+                  <div className="font-mono font-black leading-none text-[clamp(3rem,8vw,6.5rem)]">
+                    {j.pts}
+                  </div>
+                  <span className={`text-xs font-bold ${llego ? 'text-emerald-300' : 'text-slate-400'}`}>
+                    {llego ? '¡Meta alcanzada!' : `Faltan ${Math.max(0, j.meta - j.pts)} bolas`}
+                  </span>
+                </div>
+
+                <div className="space-y-2 shrink-0">
+                  <div className={`h-1.5 rounded-full overflow-hidden ${llego ? 'bg-white/15' : 'bg-[#EDF2F7]'}`}>
+                    <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="grid !grid-cols-4 gap-1.5">
+                    {[2, 3, 4, 5].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        disabled={enviando || j.pts >= j.meta}
+                        onClick={() => ejecutar(() => accionPartidaTorneo(partidaCamp.id, j.sum, undefined, d))}
+                        className={`py-2 rounded-xl font-black text-xs flex items-center justify-center cursor-pointer active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed ${
+                          llego ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-[#EDF2F7] text-[#28353E] hover:bg-slate-200'
+                        }`}
+                      >
+                        +{d}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid !grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={enviando || j.pts <= 0}
+                      onClick={() => ejecutar(() => accionPartidaTorneo(partidaCamp.id, j.res, undefined, 1))}
+                      className={`py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed ${
+                        llego ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-[#EDF2F7] text-[#28353E] hover:bg-slate-200'
+                      }`}
+                    >
+                      <Minus className="w-4 h-4" /> 1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={enviando || j.pts >= j.meta}
+                      onClick={() => ejecutar(() => accionPartidaTorneo(partidaCamp.id, j.sum, undefined, 1))}
+                      className="py-2.5 rounded-xl bg-[#184A35] hover:bg-[#123828] text-white font-black text-xs flex items-center justify-center gap-1 shadow-sm cursor-pointer active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-4 h-4" /> 1
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="flex-1 flex gap-3 overflow-hidden">
+              <div className="w-[310px] xl:w-[350px] shrink-0 flex flex-col gap-2.5 min-h-0">
+                {renderJugadorCamp(jugadoresCamp[0])}
+              </div>
+
+              <div className="flex-1 min-w-0 flex flex-col gap-2 overflow-hidden">
+                <CamaraRetrasada />
+                <div className="bg-white rounded-2xl border border-slate-300 shadow-xs px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+                  <div className="min-w-0">
+                    <p className="font-black text-xs text-[#28353E] truncate">{partidaCamp.ronda_label}</p>
+                    <p className="text-[11px] font-semibold text-slate-500 truncate">Sincronizado con Caja y Smart TV</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={enviando}
+                    onClick={() => ejecutar(() => accionPartidaTorneo(partidaCamp.id, 'finalizar'), 'Partida de campeonato finalizada')}
+                    className="px-5 py-2.5 rounded-xl bg-[#184A35] hover:bg-[#123828] text-white font-black text-xs flex items-center gap-2 shrink-0 cursor-pointer active:scale-95 disabled:opacity-50"
+                  >
+                    <Check className="w-4 h-4" /> Finalizar Partida
+                  </button>
+                </div>
+              </div>
+
+              <div className="w-[310px] xl:w-[350px] shrink-0 flex flex-col gap-2.5 min-h-0">
+                {renderJugadorCamp(jugadoresCamp[1])}
+              </div>
+            </div>
+          );
+        })() : (
+          <div className="flex-1 min-h-0 bg-white rounded-2xl border border-slate-300 shadow-xs p-6 overflow-y-auto">
+            <div className="w-full max-w-lg mx-auto space-y-3 py-2">
+              <div className="text-center mb-4">
+                <div className="w-14 h-14 rounded-2xl bg-[#184A35] text-white flex items-center justify-center mx-auto mb-3">
+                  <Trophy className="w-7 h-7 text-amber-300" />
+                </div>
+                <h3 className="font-black text-xl text-[#28353E]">Partidas del Campeonato · Mesa {numero}</h3>
+                <p className="text-xs font-semibold text-slate-500 mt-1">Selecciona la partida que va a iniciar en esta mesa.</p>
+              </div>
+              {pendientesCamp.map((p) => (
+                <div key={p.id} className="p-3.5 rounded-2xl bg-[#EDF2F7] border border-slate-300 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black uppercase text-[#184A35] block">{p.ronda_label}</span>
+                    <span className="font-black text-sm text-[#28353E] truncate block">
+                      {p.jugador1_nombre} <span className="text-slate-400 font-bold">vs</span> {p.jugador2_nombre}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">Meta: {p.meta1} / {p.meta2}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={enviando}
+                    onClick={() => ejecutar(() => accionPartidaTorneo(p.id, 'iniciar'), 'Partida de campeonato iniciada')}
+                    className="px-4 py-2 rounded-xl bg-[#184A35] hover:bg-[#123828] text-white font-black text-xs shrink-0 cursor-pointer active:scale-95 disabled:opacity-50"
+                  >
+                    Iniciar
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {aviso && <Aviso aviso={aviso} />}
+      </div>
     );
   }
 

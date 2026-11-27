@@ -135,7 +135,48 @@ def estado_mesa(numero: int):
                 WHERE mesa_id = %s AND atendida = false ORDER BY creado_el
             """, (mesa["id"],))
             solicitudes = cur.fetchall()
-    return {"mesa": mesa, "partida": partida, "sets": sets, "solicitudes": solicitudes, "consumos": consumos}
+            campeonato = None
+            if mesa.get("tipo") == "tres_bandas":
+                cur.execute("SELECT to_regclass('public.torneos') AS existe")
+                existe_t = cur.fetchone()
+                if existe_t and existe_t.get("existe"):
+                    cur.execute("""
+                        SELECT id, nombre, modalidad, meta_carambolas
+                        FROM torneos
+                        WHERE estado = 'en_curso'
+                        ORDER BY creado_el DESC
+                        LIMIT 1
+                    """)
+                    torneo_act = cur.fetchone()
+                    if torneo_act:
+                        cur.execute("""
+                            SELECT id, fase, grupo_id, ronda_label, mesa_numero,
+                                   jugador1_nombre, jugador2_nombre, puntos1, puntos2,
+                                   COALESCE(meta1, meta_carambolas) AS meta1,
+                                   COALESCE(meta2, meta_carambolas) AS meta2,
+                                   meta_carambolas, estado, ganador_nombre
+                            FROM torneo_partidas
+                            WHERE torneo_id = %s AND mesa_numero = %s AND estado = 'en_juego'
+                            ORDER BY orden ASC LIMIT 1
+                        """, (torneo_act["id"], numero))
+                        p_vivo = cur.fetchone()
+                        cur.execute("""
+                            SELECT id, fase, grupo_id, ronda_label, mesa_numero,
+                                   jugador1_nombre, jugador2_nombre, puntos1, puntos2,
+                                   COALESCE(meta1, meta_carambolas) AS meta1,
+                                   COALESCE(meta2, meta_carambolas) AS meta2,
+                                   meta_carambolas, estado, ganador_nombre
+                            FROM torneo_partidas
+                            WHERE torneo_id = %s AND mesa_numero = %s AND estado = 'pendiente'
+                            ORDER BY orden ASC LIMIT 50
+                        """, (torneo_act["id"], numero))
+                        p_pend = cur.fetchall()
+                        campeonato = {
+                            "torneo": torneo_act,
+                            "partida_en_juego": p_vivo,
+                            "partidas_pendientes": p_pend,
+                        }
+    return {"mesa": mesa, "partida": partida, "sets": sets, "solicitudes": solicitudes, "consumos": consumos, "campeonato": campeonato}
 
 
 @router.post("/mesa/{numero}/partida")

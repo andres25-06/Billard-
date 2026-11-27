@@ -14,6 +14,7 @@ from app.api.dueno.reportes import router as reportes_router
 from app.api.dueno.configuracion import router as configuracion_router
 from app.api.dueno.backups import router as backups_router, verificar_y_ejecutar_backup_automatico
 from app.api.jugadores.kiosco import router as kiosco_router
+from app.api.campeonatos.torneos import router as torneos_router
 from app.core.database import get_db
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -44,6 +45,7 @@ app.include_router(reportes_router)
 app.include_router(configuracion_router)
 app.include_router(backups_router)
 app.include_router(kiosco_router)
+app.include_router(torneos_router)
 
 
 async def _loop_backups_automaticos():

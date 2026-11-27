@@ -781,3 +781,134 @@ export async function reanudarMesa(mesaId: string) {
   if (!res.ok) throw new Error(data?.detail || 'Error al reanudar la mesa');
   return data;
 }
+
+// ==========================================
+// ENTORNO 1 & 3: CAMPEONATOS / SMART TV
+// ==========================================
+
+async function campeonatosReq(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', body?: unknown) {
+  const res = await fetch(`${API_BASE}/campeonatos${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.detail || 'Error en el módulo de campeonatos');
+  return data;
+}
+
+export const fetchTorneoActivo = (torneoId?: string) =>
+  campeonatosReq(torneoId ? `/activo?torneo_id=${encodeURIComponent(torneoId)}` : '/activo');
+
+export const crearTorneo = (payload: {
+  nombre: string;
+  modalidad: string;
+  meta_carambolas: number;
+  jugadores_por_grupo: number;
+  clasifican_por_grupo: number;
+  bolsa_premio: number;
+  num_grupos_iniciales: number;
+  limite_entradas?: number | null;
+}) => campeonatosReq('', 'POST', payload);
+
+export const agregarGrupoTorneo = (
+  torneoId: string,
+  payload: {
+    nombre: string;
+    mesa_numero: number | null;
+    jugadores: string[];
+    jugadores_detalle?: Array<{ nombre: string; meta_carambolas: number }>;
+  },
+) => campeonatosReq(`/${torneoId}/grupos`, 'POST', payload);
+
+export const editarGrupoTorneo = (
+  grupoId: string,
+  payload: {
+    nombre: string;
+    mesa_numero: number | null;
+    jugadores: string[];
+    jugadores_detalle?: Array<{ nombre: string; meta_carambolas: number }>;
+  },
+) => campeonatosReq(`/grupos/${grupoId}`, 'PUT', payload);
+
+export const eliminarGrupoTorneo = (grupoId: string) =>
+  campeonatosReq(`/grupos/${grupoId}`, 'DELETE');
+
+export const registrarPenaltisGrupo = (
+  grupoId: string,
+  resultados: Array<{ jugador_id: string; bolas: number }>,
+) => campeonatosReq(`/grupos/${grupoId}/penaltis`, 'POST', { resultados });
+
+export const generarPartidasTorneo = (torneoId: string) =>
+  campeonatosReq(`/${torneoId}/generar-partidas`, 'POST', {});
+
+export const crearPartidaTorneo = (
+  torneoId: string,
+  payload: {
+    fase: string;
+    grupo_id?: string | null;
+    ronda_label: string;
+    mesa_numero: number | null;
+    jugador1_nombre: string;
+    jugador2_nombre: string;
+    meta_carambolas?: number;
+  },
+) => campeonatosReq(`/${torneoId}/partidas`, 'POST', payload);
+
+export const generarLlavesTorneo = (torneoId: string) =>
+  campeonatosReq(`/${torneoId}/generar-llaves`, 'POST', {});
+
+export const accionPartidaTorneo = (
+  partidaId: string,
+  accion:
+    | 'iniciar'
+    | 'punto1'
+    | 'punto2'
+    | 'restar1'
+    | 'restar2'
+    | 'entrada1'
+    | 'restar_entrada1'
+    | 'entrada2'
+    | 'restar_entrada2'
+    | 'cambiar_set'
+    | 'finalizar'
+    | 'cambiar_mesa',
+  mesa_numero?: number | null,
+  delta: number = 1,
+) => campeonatosReq(`/partidas/${partidaId}/accion`, 'POST', { accion, mesa_numero, delta });
+
+export const configurarLimiteEntradasTorneo = (torneoId: string, limite_entradas: number | null) =>
+  campeonatosReq(`/${torneoId}/limite-entradas`, 'POST', { limite_entradas });
+
+export const configurarPartidaTorneo = (
+  partidaId: string,
+  payload: {
+    puntos1?: number;
+    puntos2?: number;
+    entradas1?: number;
+    entradas2?: number;
+    meta1?: number;
+    meta2?: number;
+    limite_entradas?: number | null;
+    sin_limite_entradas?: boolean;
+    num_sets?: number;
+    set_actual?: number;
+    set1_meta1?: number;
+    set1_meta2?: number;
+    set1_puntos1?: number;
+    set1_puntos2?: number;
+    set2_meta1?: number;
+    set2_meta2?: number;
+    set2_puntos1?: number;
+    set2_puntos2?: number;
+  },
+) => campeonatosReq(`/partidas/${partidaId}/configurar`, 'POST', payload);
+
+export const fetchSmartTV = () => campeonatosReq('/tv');
+
+export const cambiarVistaTV = (torneoId: string, vista: 'grupos' | 'llaves') =>
+  campeonatosReq(`/${torneoId}/vista-tv`, 'POST', { vista });
+
+export const cambiarCarruselTV = (torneoId: string, activo: boolean) =>
+  campeonatosReq(`/${torneoId}/carrusel-tv`, 'POST', { activo });
